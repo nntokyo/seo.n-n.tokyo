@@ -11,7 +11,8 @@
 import crypto from 'node:crypto';
 import http from 'node:http';
 import fs from 'node:fs';
-import { spawn } from 'node:child_process';
+import { spawn, execFileSync } from 'node:child_process';
+import { classifyDeploy, markFromOutput } from './webhook-result.mjs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 
@@ -113,6 +114,7 @@ const server = http.createServer((req, res) => {
     }
 
     if (isDeploying) {
+      console.log(`[seo-webhook] deploy SKIPPED_BUSY target=${String(payload.after || 'none').slice(0, 7)} (a deploy started by this webhook is still running)`);
       reply(res, 429, { message: 'Deployment already in progress' });
       return;
     }
@@ -125,30 +127,95 @@ const server = http.createServer((req, res) => {
       pusher: payload.pusher ? payload.pusher.name : 'unknown'
     });
 
-    const logFile = resolve(baseDir, 'logs', 'deploy.log');
+    // 配備の出力は pm2 の seo-webhook のログ（pm2 が渡す pm_out_log_path）に、ファイルとして直接追記する。
+    // webapp は logs/deploy.log（ryo:ryo）に書けないため、以前は出力がどこにも残らなかった（#90）。
+    // パイプを通さないので、webhook が配備の途中で止まっても配備は切れない。
+    // DEPLOY_SCRIPT は root 所有のラッパー（sudo -n -u ryo）で、標準出力・エラーはそのまま deploy.sh に引き継がれる。
+    const targetSha = typeof payload.after === 'string' ? payload.after : '';
+    console.log(`[seo-webhook] deploy START target=${targetSha.slice(0, 7) || 'none'}`);
+
     let logFd = null;
-    try {
-      logFd = fs.openSync(logFile, 'a');
-    } catch {}
+    const logPath = process.env.pm_out_log_path || '';
+    if (logPath) {
+      try { logFd = fs.openSync(logPath, 'a'); } catch (err) { console.log(`[seo-webhook] cannot open deploy log ${logPath}: ${err.code || err.message}`); }
+    } else {
+      console.log('[seo-webhook] pm_out_log_path is not set; deploy output is not recorded');
+    }
 
-    const child = spawn('bash', [deployScript], {
-      cwd: baseDir,
-      detached: true,
-      stdio: logFd ? ['ignore', logFd, logFd] : 'ignore',
-      env: {
-        ...process.env,
-        TRIGGERED_BY: 'github-webhook',
-        TARGET_SHA: payload.after || '',
+    // この回の出力がログのどこから始まるか。読み取り用にも同じファイルを配備の前に開いておき、
+    // ログが回されて（名前を変えて作り直されて）も、deploy.sh が書いたファイルそのものを読む
+    let logStart = -1;
+    let readFd = null;
+    if (logFd !== null) {
+      try {
+        readFd = fs.openSync(logPath, 'r');
+        logStart = fs.fstatSync(logFd).size;
+      } catch {}
+    }
+    const readRunOutput = () => {
+      if (readFd === null || logStart < 0) return '';
+      try {
+        const size = fs.fstatSync(readFd).size;
+        if (size < logStart) return ''; // 途中で切り詰められた（copytruncate）
+        const length = Math.min(size - logStart, 4 * 1024 * 1024);
+        const buf = Buffer.alloc(length);
+        const bytesRead = fs.readSync(readFd, buf, 0, length, logStart);
+        return buf.subarray(0, bytesRead).toString('utf8');
+      } catch {
+        return '';
       }
-    });
+    };
 
-    child.on('close', (code) => {
+    const readTrim0 = (fn) => {
+      try { return String(fn()).trim(); } catch { return ''; }
+    };
+    let finished = false;
+    const finish = ({ code = null, signal = null, error = '' }) => {
+      if (finished) return;
+      finished = true;
       isDeploying = false;
-      if (logFd) {
+      // webhook は webapp で動き、リポジトリは ryo の持ち物なので、git の「持ち主が違う」の拒否をこの呼び出しだけ外す
+      const safeDir = readTrim0(() => fs.realpathSync(baseDir)) || baseDir;
+      const readTrim = (fn) => {
+        try { return String(fn()).trim(); } catch { return ''; }
+      };
+      const runStatus = markFromOutput(readRunOutput());
+      if (readFd !== null) {
+        try { fs.closeSync(readFd); } catch {}
+      }
+      const deployedSha = readTrim(() => fs.readFileSync(resolve(baseDir, '.state', 'deployed.sha'), 'utf8'));
+      const headSha = readTrim(() => execFileSync('git', ['-c', `safe.directory=${safeDir}`, '-C', baseDir, 'rev-parse', 'HEAD'], { encoding: 'utf8' }));
+      let targetIsAncestor = false;
+      if (/^[0-9a-f]{40}$/.test(targetSha) && /^[0-9a-f]{40}$/.test(deployedSha) && targetSha !== deployedSha) {
+        try {
+          execFileSync('git', ['-c', `safe.directory=${safeDir}`, '-C', baseDir, 'merge-base', '--is-ancestor', targetSha, deployedSha], { stdio: 'ignore' });
+          targetIsAncestor = true;
+        } catch {}
+      }
+      console.log(classifyDeploy({ code, signal, error, runStatus, targetSha, deployedSha, headSha, targetIsAncestor }).line);
+    };
+
+    // ラッパーは sudo で環境を作り直すので、webhook の秘密などは渡さない（PATH だけ）
+    let child;
+    try {
+      child = spawn('bash', [deployScript], {
+        cwd: baseDir,
+        detached: true,
+        stdio: logFd !== null ? ['ignore', logFd, logFd] : 'ignore',
+        env: { PATH: process.env.PATH || '/usr/local/bin:/usr/bin:/bin' },
+      });
+    } catch (err) {
+      finish({ error: err.message });
+    } finally {
+      // 子は書き込み用のファイルを受け継いだので、こちらは閉じてよい
+      if (logFd !== null) {
         try { fs.closeSync(logFd); } catch {}
       }
-      console.log(`[seo-webhook] deploy finished with exit code ${code}`);
-    });
+    }
+    if (!child) return;
+
+    child.on('error', (err) => finish({ error: err.message }));
+    child.on('exit', (code, signal) => finish({ code, signal }));
 
     child.unref();
 
