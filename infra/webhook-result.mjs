@@ -4,7 +4,8 @@
  * deploy.sh はロックで飛ばした回も「already at latest」の回も終了コード 0 で終わるので、
  * 終了コードだけでは配備できたか分からない。この回の deploy.sh の出力の行（頭に合わせて探す）と、
  * 終わったあとの .state/deployed.sha・git HEAD を、push された SHA と比べて判定する。
- * deploy.sh は root 所有のラッパー（sudo で ryo として、環境も引数も固定）から動くので、目印は環境変数では渡せない。
+ * 今の本番では、DEPLOY_SCRIPT（deploy-trigger）が依頼ファイルを置いてすぐ戻り、systemd が ryo として deploy.sh を動かす。
+ * そのときは webhook.mjs が deployed.sha と HEAD を 1 秒ごとに見て、配備が終わってから判定する。
  */
 
 export const STATUS_SKIPPED_LOCK = 'SKIPPED_LOCK';
@@ -24,6 +25,14 @@ export function markFromOutput(text = '') {
   if (LINE_LOCK.test(t)) return STATUS_SKIPPED_LOCK;
   if (LINE_LATEST.test(t)) return STATUS_ALREADY_LATEST;
   return '';
+}
+
+// deploy-trigger（依頼ファイルを置いて systemd に配備させる）が出す行
+const LINE_ASYNC_TRIGGER = /^\[deploy-trigger\] [a-z0-9-]+: /m;
+
+/** DEPLOY_SCRIPT が配備を systemd に依頼してすぐ戻る型か（出力の行の頭で見分ける） */
+export function isAsyncTrigger(text = '') {
+  return LINE_ASYNC_TRIGGER.test(String(text));
 }
 
 const short = (sha) => (sha ? String(sha).trim().slice(0, 7) : 'none');
