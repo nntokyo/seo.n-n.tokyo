@@ -102,3 +102,11 @@ sequenceDiagram
 ### Q3. プッシュしたのに画面が変わらない
 - **原因**: `main` 以外のブランチへのプッシュは自動的に無視されます。
 - **対処法**: 本番反映したいコミットが `main` ブランチにマージ・プッシュされているか確認してください。
+- **配備の結果の見方**: webhook の配備の出力と結果は、pm2 の seo-webhook のログ（`/home/webapp/.pm2/logs/seo-webhook-out.log`）に残ります（#90）。最後の行が `[seo-webhook] deploy OK target=… deployed=… head=…` になっているかを見ます。`FAIL`・`SKIPPED_LOCK`・`ALREADY_LATEST`・`SKIPPED_BUSY` のときは、その上の配備の出力を確かめます。
+
+## 🛣️ 本番の配備の道（2026-12-18 確認）
+- 本番に配備するのは、この webhook（`seo-webhook`）だけです。
+  - 起動の流れ: webapp の pm2 → `/usr/local/libexec/deploy-trigger/seo.sh` → `sudo -n -u ryo /usr/local/libexec/deploy-as-ryo/seo`（root 所有、環境と引数は固定）→ `infra/deploy.sh`
+- `infra/cron-deploy.sh` は ryo の crontab に入っておらず、本番では動いていません（`crontab -l` に seo の行は無い）。
+  - この中には `prisma db push --accept-data-loss` があるので、crontab には入れないでください。
+- 手で配備するときは、ryo で `bash infra/deploy.sh >> logs/deploy.log 2>&1` を動かします。webhook が動いている最中ならロックで飛ばされます。
