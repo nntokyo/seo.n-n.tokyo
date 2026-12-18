@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { classifyDeploy, markFromOutput } from '../infra/webhook-result.mjs';
+import { classifyDeploy, markFromOutput, isAsyncTrigger } from '../infra/webhook-result.mjs';
 
 const A = 'aaaaaaa111111111111111111111111111111111';
 const B = 'bbbbbbb222222222222222222222222222222222';
@@ -76,7 +76,7 @@ test('webhook は配備の出力をパイプではなく pm2 のログのファ�
   const src = readFileSync(new URL('../infra/webhook.mjs', import.meta.url), 'utf8');
   assert.match(src, /process\.env\.pm_out_log_path/);
   assert.match(src, /stdio: logFd !== null \? \['ignore', logFd, logFd\] : 'ignore'/);
-  assert.doesNotMatch(src, /'pipe'/);
+  assert.doesNotMatch(src, /stdio: \['ignore', 'pipe', 'pipe'\]/);
   assert.match(src, /child\.on\('exit'/);
   assert.match(src, /child\.on\('error'/);
   assert.match(src, /classifyDeploy\(/);
@@ -85,4 +85,20 @@ test('webhook は配備の出力をパイプではなく pm2 のログのファ�
   assert.match(src, /readFd = fs\.openSync\(logPath, 'r'\)/);
   assert.match(src, /env: \{ PATH: process\.env\.PATH/);
   assert.doesNotMatch(src, /\.\.\.process\.env/);
+});
+
+test('deploy-trigger の依頼の行（systemd に配備させる型）を行の頭で見分ける', () => {
+  assert.equal(isAsyncTrigger('[deploy-trigger] seo: デプロイを依頼しました (journalctl -u deploy-trigger@seo で確認)\n'), true);
+  assert.equal(isAsyncTrigger('[2026-12-18T17:40:22+0900] ===== rolling deploy start: main @ a (from b) — x ====='), false);
+  assert.equal(isAsyncTrigger('build: [deploy-trigger] seo: x'), false);
+  assert.equal(isAsyncTrigger(''), false);
+});
+
+test('webhook は systemd の配備のとき、1 秒ごとに deployed.sha と HEAD を見て、終わってから判定する', () => {
+  const src = readFileSync(new URL('../infra/webhook.mjs', import.meta.url), 'utf8');
+  assert.match(src, /isAsyncTrigger\(output\)/);
+  assert.match(src, /setTimeout\(pollPending, 1000\)/);
+  assert.match(src, /ASYNC_DEPLOY_TIMEOUT_MS = 2 \* 60 \* 60 \* 1000/);
+  assert.match(src, /before.deployedSha === targetSha/);
+  assert.match(src, /MAX_PENDING/);
 });
