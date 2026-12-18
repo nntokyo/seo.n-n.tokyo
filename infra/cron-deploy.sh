@@ -14,7 +14,15 @@
 
 set -uo pipefail
 
-export PATH="/usr/local/bin:/usr/bin:/bin:$HOME/.local/share/pnpm:$HOME/.nvm/versions/node/$(ls $HOME/.nvm/versions/node 2>/dev/null | tail -1)/bin"
+# ビルド・マイグレーションは本番の pm2（/usr/bin/node）・CI と同じ Node 22 で行う。
+# ~/.nvm の「名前で最後の版」は使わない（Node 26 が入っていても選ばれないように。#87）。
+DEPLOY_NODE_DIR="${DEPLOY_NODE_DIR:-/usr/bin}"
+export PATH="$DEPLOY_NODE_DIR:/usr/local/bin:/usr/bin:/bin:$HOME/.local/share/pnpm"
+DEPLOY_NODE_VERSION=$(node -v 2>/dev/null || echo none)
+case "$DEPLOY_NODE_VERSION" in
+  v22.*) ;;
+  *) echo "deploy requires Node 22 but got $DEPLOY_NODE_VERSION ($(command -v node || echo 'node not found'))" >&2; exit 1 ;;
+esac
 # package.json の packageManager に従い、定期デプロイでも pnpm 12 を使用する。
 if command -v corepack >/dev/null 2>&1; then
   corepack enable >/dev/null 2>&1 || true
