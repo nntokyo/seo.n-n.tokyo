@@ -61,6 +61,11 @@ test('Google Hub uses current Gemini label and explains sparse GSC data', () => 
   assert.equal(hub.match(/fetchHubData\(/g)?.length, 1);
   assert.match(hub, /const handleSearch = [^}]*fetchHubData\(targetUrl\);/);
 
+  // 本文の無い POST に JSON の Content-Type を付けると、Fastify が 400 で断り、連携が残る。
+  const disconnect = hub.match(/fetch\('\/api\/v1\/integrations\/google\/disconnect', \{[\s\S]*?\}\);/)?.[0];
+  assert.ok(disconnect);
+  assert.doesNotMatch(disconnect, /Content-Type/i);
+
   // バックエンドは照会URLに関わらずシステムPageSpeedキーを許可する。
   const server = read('apps/backend/src/server.ts');
   assert.match(server, /allowSystemApiKey:\s*true/);

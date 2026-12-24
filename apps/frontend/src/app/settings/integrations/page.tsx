@@ -50,13 +50,16 @@ export default function IntegrationsSettingsPage() {
 
   const handleDisconnect = async () => {
     try {
-      await fetch(`${API_BASE}/api/v1/integrations/google/disconnect`, {
+      const res = await fetch(`${API_BASE}/api/v1/integrations/google/disconnect`, {
         method: 'POST',
         credentials: 'include',
       });
+      if (!res.ok) throw new Error(String(res.status));
       setSessionData(null);
       setMessage('Google連携を解除しました');
-    } catch {}
+    } catch {
+      setMessage('Google連携を解除できませんでした。時間をおいてもう一度お試しください。');
+    }
   };
 
   return (

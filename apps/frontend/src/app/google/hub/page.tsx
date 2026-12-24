@@ -106,17 +106,22 @@ function GoogleHubContent() {
     if (!confirm('このブラウザに保存されたGoogle連携情報・トークンを完全に削除しますか？')) return;
     // 解除が終わる前に取得を始めると、解除前のデータが画面に戻るため、その間は取得させない
     setIsDisconnecting(true);
+    setErrorMsg(null);
     try {
-      await fetch('/api/v1/integrations/google/disconnect', {
+      // 本文が無いので Content-Type は付けない（付けるとサーバーが空の JSON として 400 で断る）
+      const res = await fetch('/api/v1/integrations/google/disconnect', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
       });
-    } catch {}
-    setSessionStatus({ isConnected: false });
-    // 連携中に取得したデータを消す。公開データの再取得は、利用者の操作で始める
-    setHubData(null);
-    setIsDisconnecting(false);
+      if (!res.ok) throw new Error(String(res.status));
+      setSessionStatus({ isConnected: false });
+      // 連携中に取得したデータを消す。公開データの再取得は、利用者の操作で始める
+      setHubData(null);
+    } catch {
+      setErrorMsg('Google連携を解除できませんでした。連携は続いています。時間をおいてもう一度お試しください。');
+    } finally {
+      setIsDisconnecting(false);
+    }
   };
 
   // 統合データ取得
