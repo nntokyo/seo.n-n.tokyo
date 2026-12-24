@@ -102,3 +102,13 @@ sequenceDiagram
 ### Q3. プッシュしたのに画面が変わらない
 - **原因**: `main` 以外のブランチへのプッシュは自動的に無視されます。
 - **対処法**: 本番反映したいコミットが `main` ブランチにマージ・プッシュされているか確認してください。
+- **配備の結果の見方**: webhook の結果は、pm2 の seo-webhook のログ（`/home/webapp/.pm2/logs/seo-webhook-out.log`）の `[seo-webhook] deploy OK target=… deployed=… head=…` の行で見ます（#90・#93）。`FAIL`・`ALREADY_LATEST`・`SKIPPED_BUSY` のときは、`journalctl -u deploy-trigger@seo` で配備の出力を確かめます。
+- **本番のディレクトリで `pnpm exec`・`pnpm run` を使わない**: pnpm 12 は実行の前に依存を lockfile に合わせて install するので、確かめるだけのつもりでも node_modules が書き換わります（2026-12-18 17:16 に起きた）。版を見るときは `node -p "require('next/package.json').version"` などファイルを読むだけにします。
+
+## 🛣️ 本番の配備の道（2026-12-18 確認）
+- 本番に配備するのは、この webhook（`seo-webhook`）だけです。
+  - 起動の流れ: webapp の pm2（`seo-webhook`）→ `/usr/local/libexec/deploy-trigger/seo.sh` が `/var/lib/deploy-trigger/seo` を置いてすぐ戻る → systemd の `deploy-trigger@seo`（ryo、root 所有の `/usr/local/libexec/deploy-as-ryo/seo` 経由）が `infra/deploy.sh` を動かす。
+  - 配備の出力は journal に出ます（`journalctl -u deploy-trigger@seo`）。webhook は依頼のあと deployed.sha と HEAD を 1 秒ごとに見て、終わってから結果を 1 行書きます（#93）。
+- `infra/cron-deploy.sh` は ryo の crontab に入っておらず、本番では動いていません（`crontab -l` に seo の行は無い）。
+  - この中には `prisma db push --accept-data-loss` があるので、crontab には入れないでください。
+- 手で配備するときは、ryo で `bash infra/deploy.sh >> logs/deploy.log 2>&1` を動かします。webhook が動いている最中ならロックで飛ばされます。

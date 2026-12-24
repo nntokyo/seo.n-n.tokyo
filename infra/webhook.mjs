@@ -11,7 +11,8 @@
 import crypto from 'node:crypto';
 import http from 'node:http';
 import fs from 'node:fs';
-import { spawn } from 'node:child_process';
+import { spawn, execFileSync } from 'node:child_process';
+import { classifyDeploy, markFromOutput, isAsyncTrigger, STATUS_ALREADY_LATEST, STATUS_STARTED } from './webhook-result.mjs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 
@@ -40,6 +41,99 @@ if (!secret && allowUnsignedWebhook) {
 }
 
 let isDeploying = false;
+
+// systemd での配備を待つ長さ（deploy-trigger@.service の TimeoutStartSec=2h に合わせる）
+const ASYNC_DEPLOY_TIMEOUT_MS = 2 * 60 * 60 * 1000;
+const MAX_PENDING = 20;
+const SHA_RE = /^[0-9a-f]{40}$/;
+const ZERO_SHA = '0'.repeat(40);
+const readTrimSafe = (fn) => {
+  try { return String(fn()).trim(); } catch { return ''; }
+};
+const gitArgs = (...args) => ['-c', `safe.directory=${readTrimSafe(() => fs.realpathSync(baseDir)) || baseDir}`, '-C', baseDir, ...args];
+const gitQuiet = { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 10_000 };
+
+/**
+ * HEAD の SHA。1 秒ごとに呼ぶので、git を起動せずに .git のファイルを直接読む（読めないときだけ git に聞く）。
+ * webhook は webapp で動き、リポジトリは ryo の持ち物なので、git を呼ぶときは safe.directory を付ける。
+ */
+function readHeadSha() {
+  const gitDir = resolve(baseDir, '.git');
+  const head = readTrimSafe(() => fs.readFileSync(resolve(gitDir, 'HEAD'), 'utf8'));
+  if (SHA_RE.test(head)) return head;
+  const m = /^ref: (refs\/[^\s]+)$/.exec(head);
+  if (m) {
+    const loose = readTrimSafe(() => fs.readFileSync(resolve(gitDir, m[1]), 'utf8'));
+    if (SHA_RE.test(loose)) return loose;
+    const packed = readTrimSafe(() => fs.readFileSync(resolve(gitDir, 'packed-refs'), 'utf8'));
+    const line = packed.split('\n').find((l) => l.endsWith(` ${m[1]}`));
+    if (line && SHA_RE.test(line.slice(0, 40))) return line.slice(0, 40);
+  }
+  return readTrimSafe(() => execFileSync('git', gitArgs('rev-parse', 'HEAD'), gitQuiet));
+}
+
+/** 本番の今の状態（deployed.sha と HEAD） */
+function readDeployState() {
+  const deployedSha = readTrimSafe(() => fs.readFileSync(resolve(baseDir, '.state', 'deployed.sha'), 'utf8'));
+  return { deployedSha, headSha: readHeadSha() };
+}
+
+// 祖先かどうかは同じ組み合わせなら変わらないので覚えておき、git は deployed.sha が変わったときだけ呼ぶ
+const ancestorCache = new Map();
+function isAncestor(older, newer) {
+  if (!SHA_RE.test(older) || !SHA_RE.test(newer) || older === newer) return false;
+  const key = `${older}:${newer}`;
+  if (ancestorCache.has(key)) return ancestorCache.get(key);
+  let result = false;
+  try {
+    execFileSync('git', gitArgs('merge-base', '--is-ancestor', older, newer), gitQuiet);
+    result = true;
+  } catch {}
+  if (ancestorCache.size > 200) ancestorCache.clear();
+  ancestorCache.set(key, result);
+  return result;
+}
+
+// systemd に依頼した配備の終わりを待っている push。1 秒ごとの確認は、全部まとめて 1 本で回す
+const pending = new Map(); // targetSha -> { startedAt, before, forced }
+let pollTimer = null;
+function logResult(targetSha, st, extra = {}, note = '') {
+  const targetIsAncestor = st.deployedSha !== targetSha && isAncestor(targetSha, st.deployedSha);
+  console.log(classifyDeploy({ code: 0, runStatus: STATUS_STARTED, targetSha, ...st, targetIsAncestor, ...extra }).line + note);
+}
+function pollPending() {
+  pollTimer = null;
+  if (pending.size === 0) return;
+  const st = readDeployState();
+  const now = Date.now();
+  for (const [targetSha, p] of pending) {
+    const settled = st.deployedSha && st.deployedSha === st.headSha;
+    // 依頼のあとに deployed.sha が push された SHA になったか、（強制 push でなければ）それより新しい版まで進んだら終わり
+    const done = settled && (st.deployedSha === targetSha
+      || (!p.forced && st.deployedSha !== p.before.deployedSha && isAncestor(targetSha, st.deployedSha)));
+    if (done) {
+      pending.delete(targetSha);
+      logResult(targetSha, st, {}, ` (systemd, waited ${Math.round((now - p.startedAt) / 1000)}s)`);
+    } else if (now - p.startedAt >= ASYNC_DEPLOY_TIMEOUT_MS) {
+      pending.delete(targetSha);
+      logResult(targetSha, st, { error: 'timed out waiting for the systemd deploy (journalctl -u deploy-trigger@seo)' });
+    }
+  }
+  if (pending.size > 0) {
+    pollTimer = setTimeout(pollPending, 1000);
+    pollTimer.unref?.();
+  }
+}
+function waitForSystemdDeploy(targetSha, before, forced) {
+  if (pending.has(targetSha)) return; // 同じ push の再送は、前の待ちにまとめる
+  if (pending.size >= MAX_PENDING) {
+    const [oldest] = pending.keys();
+    pending.delete(oldest);
+    console.log(`[seo-webhook] deploy FAIL target=${oldest.slice(0, 7)} error=gave up waiting (more than ${MAX_PENDING} pushes pending)`);
+  }
+  pending.set(targetSha, { startedAt: Date.now(), before, forced });
+  if (!pollTimer) pollPending();
+}
 
 function isValidSignature(payload, signature) {
   if (!secret) return allowUnsignedWebhook;
@@ -113,6 +207,7 @@ const server = http.createServer((req, res) => {
     }
 
     if (isDeploying) {
+      console.log(`[seo-webhook] deploy SKIPPED_BUSY target=${String(payload.after || 'none').slice(0, 7)} (a deploy started by this webhook is still running)`);
       reply(res, 429, { message: 'Deployment already in progress' });
       return;
     }
@@ -125,30 +220,103 @@ const server = http.createServer((req, res) => {
       pusher: payload.pusher ? payload.pusher.name : 'unknown'
     });
 
-    const logFile = resolve(baseDir, 'logs', 'deploy.log');
+    // 配備の出力は pm2 の seo-webhook のログ（pm2 が渡す pm_out_log_path）に、ファイルとして直接追記する。
+    // webapp は logs/deploy.log（ryo:ryo）に書けないため、以前は出力がどこにも残らなかった（#90）。
+    // パイプを通さないので、webhook が配備の途中で止まっても配備は切れない。
+    // DEPLOY_SCRIPT は root 所有の deploy-trigger（依頼ファイルを置き、systemd が ryo として deploy.sh を動かす）。
+    // そのときの deploy.sh の出力は journal（journalctl -u deploy-trigger@seo）に出て、ここには依頼の 1 行だけが残る。
+    const targetSha = typeof payload.after === 'string' ? payload.after : '';
+    console.log(`[seo-webhook] deploy START target=${targetSha.slice(0, 7) || 'none'}`);
+
     let logFd = null;
-    try {
-      logFd = fs.openSync(logFile, 'a');
-    } catch {}
+    const logPath = process.env.pm_out_log_path || '';
+    if (logPath) {
+      try { logFd = fs.openSync(logPath, 'a'); } catch (err) { console.log(`[seo-webhook] cannot open deploy log ${logPath}: ${err.code || err.message}`); }
+    } else {
+      console.log('[seo-webhook] pm_out_log_path is not set; deploy output is not recorded');
+    }
 
-    const child = spawn('bash', [deployScript], {
-      cwd: baseDir,
-      detached: true,
-      stdio: logFd ? ['ignore', logFd, logFd] : 'ignore',
-      env: {
-        ...process.env,
-        TRIGGERED_BY: 'github-webhook',
-        TARGET_SHA: payload.after || '',
+    // この回の出力がログのどこから始まるか。読み取り用にも同じファイルを配備の前に開いておき、
+    // ログが回されて（名前を変えて作り直されて）も、deploy.sh が書いたファイルそのものを読む
+    let logStart = -1;
+    let readFd = null;
+    if (logFd !== null) {
+      try {
+        readFd = fs.openSync(logPath, 'r');
+        logStart = fs.fstatSync(logFd).size;
+      } catch {}
+    }
+    const readRunOutput = () => {
+      if (readFd === null || logStart < 0) return '';
+      try {
+        const size = fs.fstatSync(readFd).size;
+        if (size < logStart) return ''; // 途中で切り詰められた（copytruncate）
+        const length = Math.min(size - logStart, 4 * 1024 * 1024);
+        const buf = Buffer.alloc(length);
+        const bytesRead = fs.readSync(readFd, buf, 0, length, logStart);
+        return buf.subarray(0, bytesRead).toString('utf8');
+      } catch {
+        return '';
       }
-    });
+    };
 
-    child.on('close', (code) => {
+    // 依頼の前の状態（ALREADY_LATEST の判定と、配備が進んだかの見分けに使う）
+    const before = readDeployState();
+    const forced = payload.forced === true;
+
+    let finished = false;
+    const finish = ({ code = null, signal = null, error = '' }) => {
+      if (finished) return;
+      finished = true;
       isDeploying = false;
-      if (logFd) {
+      const output = readRunOutput();
+      if (readFd !== null) {
+        try { fs.closeSync(readFd); } catch {}
+      }
+
+      // 今の DEPLOY_SCRIPT（/usr/local/libexec/deploy-trigger/seo.sh）は依頼ファイルを置いてすぐ戻り、
+      // 配備は systemd（deploy-trigger@seo、ryo）が行う。その出力は journal に出る。
+      // このときは配備が終わるまで、1 秒ごとに deployed.sha と HEAD を見て待ってから判定する（#90 の続き）。
+      if (isAsyncTrigger(output) && code === 0 && !signal && !error) {
+        if (!SHA_RE.test(targetSha) || targetSha === ZERO_SHA) {
+          console.log(classifyDeploy({ code, error: 'push has no target SHA', targetSha, ...readDeployState() }).line);
+          return;
+        }
+        const alreadyThere = before.deployedSha && before.deployedSha === before.headSha
+          && (before.deployedSha === targetSha || (!forced && isAncestor(targetSha, before.deployedSha)));
+        if (alreadyThere) {
+          logResult(targetSha, before, { runStatus: STATUS_ALREADY_LATEST }, ' (systemd)');
+          return;
+        }
+        waitForSystemdDeploy(targetSha, before, forced);
+        return;
+      }
+      const st = readDeployState();
+      const targetIsAncestor = st.deployedSha !== targetSha && isAncestor(targetSha, st.deployedSha);
+      console.log(classifyDeploy({ code, signal, error, runStatus: markFromOutput(output), targetSha, ...st, targetIsAncestor }).line);
+    };
+
+    // 配備は別の環境（systemd・ryo）で動くので、webhook の秘密などは渡さない（PATH だけ）
+    let child;
+    try {
+      child = spawn('bash', [deployScript], {
+        cwd: baseDir,
+        detached: true,
+        stdio: logFd !== null ? ['ignore', logFd, logFd] : 'ignore',
+        env: { PATH: process.env.PATH || '/usr/local/bin:/usr/bin:/bin' },
+      });
+    } catch (err) {
+      finish({ error: err.message });
+    } finally {
+      // 子は書き込み用のファイルを受け継いだので、こちらは閉じてよい
+      if (logFd !== null) {
         try { fs.closeSync(logFd); } catch {}
       }
-      console.log(`[seo-webhook] deploy finished with exit code ${code}`);
-    });
+    }
+    if (!child) return;
+
+    child.on('error', (err) => finish({ error: err.message }));
+    child.on('exit', (code, signal) => finish({ code, signal }));
 
     child.unref();
 
