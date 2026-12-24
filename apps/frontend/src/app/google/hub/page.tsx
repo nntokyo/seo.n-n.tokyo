@@ -118,7 +118,7 @@ function GoogleHubContent() {
       // 連携中に取得したデータを消す。公開データの再取得は、利用者の操作で始める
       setHubData(null);
     } catch {
-      setErrorMsg('Google連携を解除できませんでした。連携は続いています。時間をおいてもう一度お試しください。');
+      setErrorMsg('Google連携の解除を確認できませんでした。時間をおいてもう一度お試しください。');
     } finally {
       setIsDisconnecting(false);
     }

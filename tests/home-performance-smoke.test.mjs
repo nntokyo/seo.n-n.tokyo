@@ -65,6 +65,8 @@ test('Google Hub uses current Gemini label and explains sparse GSC data', () => 
   const disconnect = hub.match(/fetch\('\/api\/v1\/integrations\/google\/disconnect', \{[\s\S]*?\}\);/)?.[0];
   assert.ok(disconnect);
   assert.doesNotMatch(disconnect, /Content-Type/i);
+  // 設定画面は、API が返す項目名（isConnected）を共通の型で読む。any にすると食い違いに気づけない。
+  assert.match(read('apps/frontend/src/app/settings/integrations/page.tsx'), /useState<GoogleSessionStatus \| null>/);
 
   // バックエンドは照会URLに関わらずシステムPageSpeedキーを許可する。
   const server = read('apps/backend/src/server.ts');
