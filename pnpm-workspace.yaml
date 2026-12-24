@@ -16,6 +16,20 @@ minimumReleaseAgeExclude:
 
 # Prisma 7が要求するMySQLドライバーの既知の脆弱性を修正済みの同一メジャーへ固定する。
 overrides:
-  mysql2: 3.24.4
+  mysql2: 3.26.1
   # @prisma/config（prisma 7.10.0）が固定する deepmerge-ts 7.1.5 のプロトタイプ汚染（8.0.0 で修正）を避ける
   deepmerge-ts: ^8.0.2
+  # @prisma/config（prisma 7.10.0）が 3.20.0 に固定する effect を修正版にする
+  effect: ^3.22.1
+  # cheerio 1.2.0 と、その下の cheerio-select・css-select が使う HTML 解析のパッケージを修正版にする。
+  # cheerio がこれらの版に対応したら、cheerio を上げて、下の patchedDependencies と一緒に消す。
+  css-what: ^8.1.0
+  domutils: ^4.1.2
+  parse5: ^8.1.1
+  parse5-htmlparser2-tree-adapter: ^8.0.2
+  parse5-parser-stream: ^8.0.0
+
+# domutils 4 は isTag を domhandler から再公開しなくなったので、使う側に足す。
+patchedDependencies:
+  cheerio-select@2.1.0: patches/cheerio-select@2.1.0.patch
+  css-select@5.2.2: patches/css-select@5.2.2.patch
