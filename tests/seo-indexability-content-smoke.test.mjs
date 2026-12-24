@@ -34,6 +34,8 @@ test('private workflow pages explicitly remain noindex', () => {
     'apps/frontend/src/app/admin/layout.tsx',
     'apps/frontend/src/app/projects/layout.tsx',
     'apps/frontend/src/app/audit/layout.tsx',
+    'apps/frontend/src/app/google/layout.tsx',
+    'apps/frontend/src/app/crawl/layout.tsx',
   ]) {
     assert.match(read(path), /index: false/);
   }
