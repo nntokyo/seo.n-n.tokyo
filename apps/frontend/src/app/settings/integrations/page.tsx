@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
+import type { GoogleSessionStatus } from '@seo/shared';
 import {
   ShieldCheck,
   CheckCircle2,
@@ -20,10 +21,11 @@ import {
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || '';
 
 export default function IntegrationsSettingsPage() {
-  const [sessionData, setSessionData] = useState<any>(null);
+  const [sessionData, setSessionData] = useState<GoogleSessionStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [authLoading, setAuthLoading] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [disconnectError, setDisconnectError] = useState('');
 
   useEffect(() => {
     fetch(`${API_BASE}/api/v1/integrations/google/session`, { credentials: 'include' })
@@ -49,14 +51,19 @@ export default function IntegrationsSettingsPage() {
   };
 
   const handleDisconnect = async () => {
+    setMessage('');
+    setDisconnectError('');
     try {
-      await fetch(`${API_BASE}/api/v1/integrations/google/disconnect`, {
+      const res = await fetch(`${API_BASE}/api/v1/integrations/google/disconnect`, {
         method: 'POST',
         credentials: 'include',
       });
+      if (!res.ok) throw new Error(String(res.status));
       setSessionData(null);
       setMessage('Google連携を解除しました');
-    } catch {}
+    } catch {
+      setDisconnectError('Google連携を解除できませんでした。時間をおいてもう一度お試しください。');
+    }
   };
 
   return (
@@ -84,6 +91,11 @@ export default function IntegrationsSettingsPage() {
       </header>
 
       <main className="max-w-4xl mx-auto px-6 py-8 space-y-6">
+        {disconnectError && (
+          <div role="alert" className="p-4 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-300 text-xs">
+            {disconnectError}
+          </div>
+        )}
         {message && (
           <div className="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-300 text-xs flex items-center gap-2">
             <CheckCircle2 className="w-4 h-4" />
@@ -106,9 +118,9 @@ export default function IntegrationsSettingsPage() {
                 </div>
               </div>
               <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold ${
-                sessionData?.connected ? 'bg-emerald-500/20 text-emerald-400' : 'bg-slate-800 text-slate-400'
+                sessionData?.isConnected ? 'bg-emerald-500/20 text-emerald-400' : 'bg-slate-800 text-slate-400'
               }`}>
-                {sessionData?.connected ? '接続中' : '未接続'}
+                {sessionData?.isConnected ? '接続中' : '未接続'}
               </span>
             </div>
             <p className="text-xs text-slate-400">
@@ -129,9 +141,9 @@ export default function IntegrationsSettingsPage() {
                 </div>
               </div>
               <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold ${
-                sessionData?.connected ? 'bg-emerald-500/20 text-emerald-400' : 'bg-slate-800 text-slate-400'
+                sessionData?.isConnected ? 'bg-emerald-500/20 text-emerald-400' : 'bg-slate-800 text-slate-400'
               }`}>
-                {sessionData?.connected ? '接続中' : '未接続'}
+                {sessionData?.isConnected ? '接続中' : '未接続'}
               </span>
             </div>
             <p className="text-xs text-slate-400">
@@ -187,13 +199,13 @@ export default function IntegrationsSettingsPage() {
           <div>
             <h4 className="text-sm font-bold text-white">Google アカウント認証アクション</h4>
             <p className="text-xs text-slate-400">
-              {sessionData?.connected
-                ? `現在「${sessionData.email || 'Googleアカウント'}」と連携しています。`
+              {sessionData?.isConnected
+                ? `現在「${sessionData.userEmail || 'Googleアカウント'}」と連携しています。`
                 : 'Googleアカウントと連携すると、GSCおよびGA4の実データを自動集約できます。'}
             </p>
           </div>
           <div className="flex items-center gap-3">
-            {sessionData?.connected ? (
+            {sessionData?.isConnected ? (
               <button
                 onClick={handleDisconnect}
                 className="px-4 py-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/20 text-rose-300 text-xs font-mono transition-colors cursor-pointer"

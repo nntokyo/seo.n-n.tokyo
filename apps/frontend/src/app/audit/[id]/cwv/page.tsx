@@ -50,7 +50,7 @@ export default function AuditCwvPage() {
               className="px-3 py-1.5 rounded-lg bg-violet-500/10 hover:bg-violet-500/20 text-violet-300 border border-violet-500/30 text-xs font-mono flex items-center gap-1.5 transition-colors"
             >
               <ShieldCheck className="w-3.5 h-3.5 text-violet-400" />
-              <span>Google公式データ（未連携なら空）</span>
+              <span>Google公式データを取得</span>
             </Link>
           </div>
         </div>

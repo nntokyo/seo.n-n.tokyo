@@ -51,29 +51,28 @@ function GoogleHubContent() {
   const [hubData, setHubData] = useState<GoogleHubDataResponse | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [isAuthenticating, setIsAuthenticating] = useState(false);
+  const [isDisconnecting, setIsDisconnecting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'all' | 'psi' | 'gsc' | 'ga4' | 'gemini'>('all');
   const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
 
+  const authError = searchParams.get('error');
+  const queryUrl = searchParams.get('url')?.trim();
+
+  // 開いただけでは分析APIを呼ばない。自動で行うのはセッションの確認だけにする。
   // GoogleセッションIDはHttpOnly Cookie内に保持し、JavaScriptへ公開しない。
   useEffect(() => {
-    const err = searchParams.get('error');
-    if (err) {
-      setErrorMsg(`Google認証エラー: ${decodeURIComponent(err)}`);
-    }
-
     checkSessionStatus();
+  }, []);
 
-    // クエリパラメータにURLが指定されている場合のみ自動取得。未指定時は初期表示にとどめる
-    const queryUrl = searchParams.get('url');
-    if (queryUrl) {
-      const decodedUrl = decodeURIComponent(queryUrl).trim();
-      if (decodedUrl) {
-        setTargetUrl(decodedUrl);
-        fetchHubData(decodedUrl);
-      }
-    }
-  }, [searchParams]);
+  useEffect(() => {
+    if (authError) setErrorMsg(`Google認証エラー: ${authError}`);
+  }, [authError]);
+
+  // 診断結果などから渡されたURLは入力欄に入れるだけにし、取得は「公式データ取得」で始める
+  useEffect(() => {
+    if (queryUrl) setTargetUrl(queryUrl);
+  }, [queryUrl]);
 
   // セッション状態照会
   const checkSessionStatus = async () => {
@@ -105,19 +104,23 @@ function GoogleHubContent() {
   // Google連携解除
   const handleDisconnect = async () => {
     if (!confirm('このブラウザに保存されたGoogle連携情報・トークンを完全に削除しますか？')) return;
+    // 解除が終わる前に取得を始めると、解除前のデータが画面に戻るため、その間は取得させない
+    setIsDisconnecting(true);
+    setErrorMsg(null);
     try {
-      await fetch('/api/v1/integrations/google/disconnect', {
+      // 本文が無いので Content-Type は付けない（付けるとサーバーが空の JSON として 400 で断る）
+      const res = await fetch('/api/v1/integrations/google/disconnect', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
       });
-    } catch {}
-    setSessionStatus({ isConnected: false });
-    // データ再取得 (未連携状態)
-    if (targetUrl.trim()) {
-      fetchHubData(targetUrl);
-    } else {
+      if (!res.ok) throw new Error(String(res.status));
+      setSessionStatus({ isConnected: false });
+      // 連携中に取得したデータを消す。公開データの再取得は、利用者の操作で始める
       setHubData(null);
+    } catch {
+      setErrorMsg('Google連携の解除を確認できませんでした。時間をおいてもう一度お試しください。');
+    } finally {
+      setIsDisconnecting(false);
     }
   };
 
@@ -159,7 +162,7 @@ function GoogleHubContent() {
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!targetUrl.trim()) return;
+    if (isLoading || isDisconnecting || !targetUrl.trim()) return;
     fetchHubData(targetUrl);
   };
 
@@ -210,7 +213,8 @@ function GoogleHubContent() {
                 <button
                   type="button"
                   onClick={handleDisconnect}
-                  className="px-3 py-1.5 rounded-lg bg-red-500/10 hover:bg-red-500/20 border border-red-500/20 text-xs font-mono text-red-400 flex items-center gap-1.5 transition-colors"
+                  disabled={isLoading || isDisconnecting}
+                  className="disabled:opacity-50 px-3 py-1.5 rounded-lg bg-red-500/10 hover:bg-red-500/20 border border-red-500/20 text-xs font-mono text-red-400 flex items-center gap-1.5 transition-colors"
                   title="このブラウザの連携情報を解除"
                 >
                   <LogOut className="w-3.5 h-3.5" />
@@ -274,7 +278,8 @@ function GoogleHubContent() {
             />
             <button
               type="submit"
-              disabled={isLoading}
+              disabled={isLoading || isDisconnecting}
+              aria-busy={isLoading}
               className="px-5 py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-xs font-mono flex items-center gap-2 transition-all whitespace-nowrap disabled:opacity-50"
             >
               {isLoading ? (
@@ -352,7 +357,7 @@ function GoogleHubContent() {
               {gsc ? gsc.totalClicks.toLocaleString() : '--'}<span className="text-slate-500 text-base font-normal"> clicks</span>
             </div>
             <p className="text-xs text-violet-400 font-mono truncate">
-              {gsc ? `表示: ${gsc.totalImpressions.toLocaleString()} / CTR: ${gsc.averageCtr}%` : '未取得 (OAuth未連携または権限なし)'}
+              {gsc ? `表示: ${gsc.totalImpressions.toLocaleString()} / CTR: ${gsc.averageCtr}%` : !hubData && sessionStatus.isConnected ? '未取得' : '未取得 (OAuth未連携または権限なし)'}
             </p>
           </div>
 
@@ -370,7 +375,7 @@ function GoogleHubContent() {
               {ga4 ? ga4.activeUsers.toLocaleString() : '--'}<span className="text-slate-500 text-base font-normal"> users</span>
             </div>
             <p className="text-xs text-sky-400 font-mono truncate">
-              {ga4 ? `PV: ${ga4.screenPageViews.toLocaleString()} / E.R.: ${ga4.engagementRate}%` : '未取得 (OAuth未連携またはGA4未設定)'}
+              {ga4 ? `PV: ${ga4.screenPageViews.toLocaleString()} / E.R.: ${ga4.engagementRate}%` : !hubData && sessionStatus.isConnected ? '未取得' : '未取得 (OAuth未連携またはGA4未設定)'}
             </p>
           </div>
 
@@ -685,7 +690,9 @@ function GoogleHubContent() {
               <div className="p-8 rounded-2xl border border-white/10 bg-[#0F1623] text-center space-y-3">
                 <div className="text-xs font-mono text-amber-400">⚠️ Search Console データ: 未取得</div>
                 <p className="text-xs text-slate-400 max-w-md mx-auto">
-                  {hubData?.errors.gsc || 'Googleアカウントが未連携です。連携することで自社サイトの流入キーワード、順位、インデックス状態が自動表示されます。'}
+                  {hubData?.errors.gsc || (sessionStatus.isConnected
+                    ? 'URLを入力して「公式データ取得」を押すと、流入キーワード、順位、インデックス状態を表示します。'
+                    : 'Googleアカウントが未連携です。連携してから「公式データ取得」を押すと、自社サイトの流入キーワード、順位、インデックス状態を表示します。')}
                 </p>
                 {!sessionStatus.isConnected && (
                   <button
@@ -747,7 +754,9 @@ function GoogleHubContent() {
               <div className="p-8 rounded-2xl border border-white/10 bg-[#0F1623] text-center space-y-3">
                 <div className="text-xs font-mono text-amber-400">⚠️ GA4 データ: 未取得</div>
                 <div className="text-xs text-slate-400 max-w-lg mx-auto leading-relaxed whitespace-pre-line">
-                  {hubData?.errors.ga4 || 'Google Analytics 4プロパティが未設定か、アカウント連携が行われていません。'}
+                  {hubData?.errors.ga4 || (!hubData && sessionStatus.isConnected
+                    ? 'URLを入力して「公式データ取得」を押すと、アクセス状況を表示します。'
+                    : 'Google Analytics 4プロパティが未設定か、アカウント連携が行われていません。')}
                 </div>
                 {hubData?.errors.ga4?.includes('console.developers.google.com') && (
                   <div className="pt-2">

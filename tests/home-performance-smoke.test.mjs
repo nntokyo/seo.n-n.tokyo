@@ -57,6 +57,16 @@ test('Google Hub uses current Gemini label and explains sparse GSC data', () => 
   // 初期表示でシステムURLへの自動フェッチを走らせない。
   assert.doesNotMatch(hub, /useState\(['"]https:\/\/seo\.n-n\.tokyo['"]\)/);
   assert.match(hub, /searchParams\.get\(['"]url['"]\)/);
+  // 取得を始めるのは送信の操作だけ（呼び出しは handleSearch の 1 か所）。
+  assert.equal(hub.match(/fetchHubData\(/g)?.length, 1);
+  assert.match(hub, /const handleSearch = [^}]*fetchHubData\(targetUrl\);/);
+
+  // 本文の無い POST に JSON の Content-Type を付けると、Fastify が 400 で断り、連携が残る。
+  const disconnect = hub.match(/fetch\('\/api\/v1\/integrations\/google\/disconnect', \{[\s\S]*?\}\);/)?.[0];
+  assert.ok(disconnect);
+  assert.doesNotMatch(disconnect, /Content-Type/i);
+  // 設定画面は、API が返す項目名（isConnected）を共通の型で読む。any にすると食い違いに気づけない。
+  assert.match(read('apps/frontend/src/app/settings/integrations/page.tsx'), /useState<GoogleSessionStatus \| null>/);
 
   // バックエンドは照会URLに関わらずシステムPageSpeedキーを許可する。
   const server = read('apps/backend/src/server.ts');
