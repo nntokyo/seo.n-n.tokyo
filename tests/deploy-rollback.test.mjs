@@ -8,8 +8,12 @@ import { execFileSync, spawnSync } from 'node:child_process';
 // infra/deploy.sh を、使い捨てのリポジトリと代わりのコマンドで動かす（本番の pnpm・pm2 には触れない）。
 const script = new URL('../infra/deploy.sh', import.meta.url);
 
-function runDeploy({ healthy, failRestore = false }) {
+// home では deploy.sh が本物の pm2 への中継を優先するため、動かさない。
+const options = { skip: fs.existsSync('/home/ryo/ops/security/pm2-shim/pm2') };
+
+function runDeploy(t, { healthy, failRestore = false }) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'seo-deploy-')));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const [origin, base, bin] = ['origin', 'base', 'bin'].map((name) => path.join(root, name));
   const git = (cwd, ...args) =>
     execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd, encoding: 'utf8' }).trim();
@@ -54,8 +58,8 @@ esac`);
   return { result, read, head: git(base, 'rev-parse', 'HEAD'), oldSha, newSha };
 }
 
-test('起動の確認に失敗したら、コード・ビルド・部品をすべて前の版に戻してから再起動する', () => {
-  const { result, read, head, oldSha } = runDeploy({ healthy: false });
+test('起動の確認に失敗したら、コード・ビルド・部品をすべて前の版に戻してから再起動する', options, (t) => {
+  const { result, read, head, oldSha } = runDeploy(t, { healthy: false });
   assert.equal(result.status, 1, result.stdout + result.stderr);
   assert.equal(head, oldSha);
   assert.equal(read('installed'), 'v1');
@@ -65,14 +69,14 @@ test('起動の確認に失敗したら、コード・ビルド・部品をす�
   assert.deepEqual(read('calls').split('\n'), ['pm2 v2 v2 v2', 'pm2 v2 v2 v2', 'pm2 v1 v1 v1', 'pm2 v1 v1 v1']);
 });
 
-test('部品を戻せなかったときは、はっきりログに出す', () => {
-  const { result } = runDeploy({ healthy: false, failRestore: true });
+test('部品を戻せなかったときは、はっきりログに出す', options, (t) => {
+  const { result } = runDeploy(t, { healthy: false, failRestore: true });
   assert.equal(result.status, 1);
   assert.match(result.stdout, /DEPENDENCY ROLLBACK FAILED/);
 });
 
-test('成功した配備では、新しい版のままにする', () => {
-  const { result, read, head, newSha } = runDeploy({ healthy: true });
+test('成功した配備では、新しい版のままにする', options, (t) => {
+  const { result, read, head, newSha } = runDeploy(t, { healthy: true });
   assert.equal(result.status, 0, result.stdout + result.stderr);
   assert.equal(head, newSha);
   assert.equal(read('installed'), 'v2');
