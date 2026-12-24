@@ -28,7 +28,7 @@ test('no advertising script or slot is rendered, and ads.txt stays', () => {
   assert.ok(files.length > 20);
   for (const file of files) {
     const source = fs.readFileSync(new URL(file, app), 'utf8');
-    assert.doesNotMatch(source, /adsbygoogle|googlesyndication|doubleclick|AdSenseUnit|ADSENSE_(CLIENT|SLOT)_ID/, file);
+    assert.doesNotMatch(source, /adsbygoogle|googlesyndication|doubleclick|fundingchoices|AdSenseUnit|ca-pub-|ADSENSE_(CLIENT|SLOT)_ID/, file);
   }
   assert.match(read('apps/frontend/src/app/ads.txt/route.ts'), /GOOGLE_ADSENSE_PUBLISHER_ID/);
   assert.match(read('ecosystem.config.cjs'), /GOOGLE_ADSENSE_PUBLISHER_ID: process\.env\.GOOGLE_ADSENSE_PUBLISHER_ID/);
