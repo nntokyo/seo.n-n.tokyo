@@ -22,7 +22,7 @@ if command -v corepack >/dev/null 2>&1; then
   corepack enable >/dev/null 2>&1 || true
 fi
 
-BASE="/Datas/www/seo.n-n.tokyo"
+BASE="${DEPLOY_BASE:-/Datas/www/seo.n-n.tokyo}"
 BRANCH="main"
 BACKEND_NAME="seo-backend"
 FRONTEND_NAME="seo-frontend"
@@ -36,7 +36,7 @@ FRONTEND_DIR="$BASE/apps/frontend"
 FRONTEND_BUILD_DIR="$FRONTEND_DIR/.next-build"
 FRONTEND_PREVIOUS_DIR="$FRONTEND_DIR/.next-previous"
 BACKEND_DIST_BACKUP="$STATE_DIR/backend-dist.previous"
-LOCK="/tmp/seo-n-n-tokyo-deploy.lock"
+LOCK="${DEPLOY_LOCK:-/tmp/seo-n-n-tokyo-deploy.lock}"
 
 mkdir -p "$STATE_DIR" "$LOG_DIR" "$DATA_DIR"
 
@@ -74,6 +74,7 @@ else
   CURRENT_LOCAL_SHA=$(git rev-parse HEAD 2>/dev/null || echo "initial")
 fi
 SERVICES_RELOADED=false
+DEPENDENCIES_TOUCHED=false
 
 # リモート最新コミットを取得
 if ! git fetch origin "$BRANCH" --quiet 2>&1; then
@@ -108,6 +109,14 @@ rollback() {
     cp -a "$BACKEND_DIST_BACKUP" "$BASE/apps/backend/dist"
   fi
   git reset --hard "$CURRENT_LOCAL_SHA" 2>&1 || true
+  # コードだけ戻すと、部品は新しい版のまま残る。再起動の前に、戻した lockfile で入れ直す（#102）
+  if [ "$DEPENDENCIES_TOUCHED" = "true" ]; then
+    if pnpm install --frozen-lockfile --prefer-offline 2>&1; then
+      log "Dependencies restored to the previous lockfile."
+    else
+      log "🚨 DEPENDENCY ROLLBACK FAILED! node_modules may not match the restored code. Run pnpm install --frozen-lockfile in $BASE."
+    fi
+  fi
   if [ "$SERVICES_RELOADED" = "true" ]; then
     PORT="5601" BACKEND_PORT="5601" pm2 startOrReload "$BASE/ecosystem.config.cjs" --only "$BACKEND_NAME" --update-env >/dev/null 2>&1 || true
     PORT="5600" pm2 startOrReload "$BASE/ecosystem.config.cjs" --only "$FRONTEND_NAME" --update-env >/dev/null 2>&1 || true
@@ -131,6 +140,7 @@ fi
 
 # 2. 依存パッケージのインストール
 log "Step 1: Installing dependencies (pnpm install --frozen-lockfile)..."
+DEPENDENCIES_TOUCHED=true
 if ! pnpm install --frozen-lockfile 2>&1; then
   log "pnpm install failed"
   rollback
