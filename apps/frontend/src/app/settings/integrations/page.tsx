@@ -24,6 +24,7 @@ export default function IntegrationsSettingsPage() {
   const [loading, setLoading] = useState(true);
   const [authLoading, setAuthLoading] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [disconnectError, setDisconnectError] = useState('');
 
   useEffect(() => {
     fetch(`${API_BASE}/api/v1/integrations/google/session`, { credentials: 'include' })
@@ -49,6 +50,8 @@ export default function IntegrationsSettingsPage() {
   };
 
   const handleDisconnect = async () => {
+    setMessage('');
+    setDisconnectError('');
     try {
       const res = await fetch(`${API_BASE}/api/v1/integrations/google/disconnect`, {
         method: 'POST',
@@ -58,7 +61,7 @@ export default function IntegrationsSettingsPage() {
       setSessionData(null);
       setMessage('Google連携を解除しました');
     } catch {
-      setMessage('Google連携を解除できませんでした。時間をおいてもう一度お試しください。');
+      setDisconnectError('Google連携を解除できませんでした。時間をおいてもう一度お試しください。');
     }
   };
 
@@ -87,6 +90,11 @@ export default function IntegrationsSettingsPage() {
       </header>
 
       <main className="max-w-4xl mx-auto px-6 py-8 space-y-6">
+        {disconnectError && (
+          <div role="alert" className="p-4 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-300 text-xs">
+            {disconnectError}
+          </div>
+        )}
         {message && (
           <div className="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-300 text-xs flex items-center gap-2">
             <CheckCircle2 className="w-4 h-4" />
