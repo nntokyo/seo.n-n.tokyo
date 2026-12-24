@@ -55,25 +55,23 @@ function GoogleHubContent() {
   const [activeTab, setActiveTab] = useState<'all' | 'psi' | 'gsc' | 'ga4' | 'gemini'>('all');
   const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
 
+  const authError = searchParams.get('error');
+  const queryUrl = searchParams.get('url')?.trim();
+
+  // 開いただけでは分析APIを呼ばない。自動で行うのはセッションの確認だけにする。
   // GoogleセッションIDはHttpOnly Cookie内に保持し、JavaScriptへ公開しない。
   useEffect(() => {
-    const err = searchParams.get('error');
-    if (err) {
-      setErrorMsg(`Google認証エラー: ${decodeURIComponent(err)}`);
-    }
-
     checkSessionStatus();
+  }, []);
 
-    // クエリパラメータにURLが指定されている場合のみ自動取得。未指定時は初期表示にとどめる
-    const queryUrl = searchParams.get('url');
-    if (queryUrl) {
-      const decodedUrl = decodeURIComponent(queryUrl).trim();
-      if (decodedUrl) {
-        setTargetUrl(decodedUrl);
-        fetchHubData(decodedUrl);
-      }
-    }
-  }, [searchParams]);
+  useEffect(() => {
+    if (authError) setErrorMsg(`Google認証エラー: ${authError}`);
+  }, [authError]);
+
+  // 診断結果などから渡されたURLは入力欄に入れるだけにし、取得は「公式データ取得」で始める
+  useEffect(() => {
+    if (queryUrl) setTargetUrl(queryUrl);
+  }, [queryUrl]);
 
   // セッション状態照会
   const checkSessionStatus = async () => {
@@ -113,12 +111,8 @@ function GoogleHubContent() {
       });
     } catch {}
     setSessionStatus({ isConnected: false });
-    // データ再取得 (未連携状態)
-    if (targetUrl.trim()) {
-      fetchHubData(targetUrl);
-    } else {
-      setHubData(null);
-    }
+    // 連携中に取得したデータを消す。公開データの再取得は、利用者の操作で始める
+    setHubData(null);
   };
 
   // 統合データ取得
@@ -159,7 +153,7 @@ function GoogleHubContent() {
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!targetUrl.trim()) return;
+    if (isLoading || !targetUrl.trim()) return;
     fetchHubData(targetUrl);
   };
 
@@ -210,7 +204,8 @@ function GoogleHubContent() {
                 <button
                   type="button"
                   onClick={handleDisconnect}
-                  className="px-3 py-1.5 rounded-lg bg-red-500/10 hover:bg-red-500/20 border border-red-500/20 text-xs font-mono text-red-400 flex items-center gap-1.5 transition-colors"
+                  disabled={isLoading}
+                  className="disabled:opacity-50 px-3 py-1.5 rounded-lg bg-red-500/10 hover:bg-red-500/20 border border-red-500/20 text-xs font-mono text-red-400 flex items-center gap-1.5 transition-colors"
                   title="このブラウザの連携情報を解除"
                 >
                   <LogOut className="w-3.5 h-3.5" />
@@ -275,6 +270,7 @@ function GoogleHubContent() {
             <button
               type="submit"
               disabled={isLoading}
+              aria-busy={isLoading}
               className="px-5 py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-xs font-mono flex items-center gap-2 transition-all whitespace-nowrap disabled:opacity-50"
             >
               {isLoading ? (
