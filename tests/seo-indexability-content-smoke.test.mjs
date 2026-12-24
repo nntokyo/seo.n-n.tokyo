@@ -23,6 +23,8 @@ test('public tools have unique canonical metadata', () => {
   assert.match(sitemap, /canonical: '\/tools\/sitemap-analyzer'/);
   assert.match(google, /canonical: '\/google\/hub'/);
   assert.match(crawl, /canonical: '\/crawl\/new'/);
+  // 親の layout の noindex を引き継ぐと、サイトマップに載せたページが検索に出なくなる。
+  for (const layout of [google, crawl]) assert.match(layout, /robots: \{ index: true, follow: true \}/);
 });
 
 test('private workflow pages explicitly remain noindex', () => {
