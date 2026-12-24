@@ -24,7 +24,6 @@ import {
   FileCheck
 } from 'lucide-react';
 import { SitemapValidationResult, AuditMetric } from '@seo/shared';
-import { AdSenseUnit } from '../../_components/AdSenseUnit';
 
 interface AnalyzeOutcome {
   sitemapResult: SitemapValidationResult;
@@ -461,8 +460,6 @@ export default function SitemapAnalyzerPage() {
             )}
           </div>
         )}
-
-        <AdSenseUnit placement="tool-content" className="mt-12 rounded-2xl border border-white/[0.06]" />
 
         {/* Contextual Next Step / Money Page Link */}
         <div className="mt-12 rounded-3xl border border-white/[0.08] bg-[#0F1623] p-8 max-w-7xl mx-auto w-full">

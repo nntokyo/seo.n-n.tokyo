@@ -2,7 +2,6 @@
 
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
-import { AdSenseUnit } from '../../_components/AdSenseUnit';
 import {
   FileText,
   Sparkles,
@@ -273,8 +272,6 @@ export default function LlmsTxtToolPage() {
             </div>
           </div>
         </div>
-
-        <AdSenseUnit placement="tool-content" className="mt-12 rounded-2xl border border-white/[0.06]" />
 
         {/* Contextual Next Action / Money Page Link */}
         <div className="mt-12 rounded-3xl border border-white/[0.08] bg-[#0F1623] p-8 max-w-7xl mx-auto w-full">
