@@ -190,10 +190,13 @@ fi
 # Webhookはこのスクリプトの親プロセスなので、実行中には再起動しない。
 # 自己再起動するとヘルスチェックと成功SHAの記録前にデプロイ自体が終了する。
 
+# サーバーのディスクが混んでいると、新しい部品を初めて読む起動に時間がかかる
+HEALTH_WAIT_SECONDS=60
+
 # バックエンドヘルスチェック
 log "Verifying backend health on http://127.0.0.1:$BACKEND_PORT/api/health..."
 BACKEND_OK=false
-for i in $(seq 1 20); do
+for i in $(seq 1 "$HEALTH_WAIT_SECONDS"); do
   STATUS=$(curl -s -o /dev/null -w "%{http_code}" "http://127.0.0.1:$BACKEND_PORT/api/health" 2>/dev/null || true)
   if [ "$STATUS" = "200" ]; then
     log "Backend healthy (HTTP 200) after ${i}s"
@@ -211,7 +214,7 @@ fi
 # フロントエンドヘルスチェック
 log "Verifying frontend health on http://127.0.0.1:$FRONTEND_PORT/..."
 FRONTEND_OK=false
-for i in $(seq 1 20); do
+for i in $(seq 1 "$HEALTH_WAIT_SECONDS"); do
   STATUS=$(curl -s -o /dev/null -w "%{http_code}" "http://127.0.0.1:$FRONTEND_PORT/" 2>/dev/null || true)
   if [ "$STATUS" = "200" ] || [ "$STATUS" = "307" ] || [ "$STATUS" = "308" ]; then
     log "Frontend healthy (HTTP $STATUS) after ${i}s"
