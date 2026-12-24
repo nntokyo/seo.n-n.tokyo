@@ -106,6 +106,6 @@ mindmap
 - **09 メタ不具合・競合・文字化け仕様書**: タグ重複、Mojibake、Canonical不整合、SSR遅延注入、Hreflang
 - **10 クローラー・SPA描画判定仕様書**: WAF対策、ハイドレーション待機、CMPバナー無効化、チェックポイント再開
 - **11 OSS支援制度と申請準備**: Codex for Open Source、Codex open source fund、Claude for Open Source、申請証拠整備
-- **12 Google AdSense・広告表示・プライバシー運用**: 環境変数、ads.txt、安全な広告枠配置、CMP、プライバシーポリシー
+- **12 Google AdSense・プライバシー運用**: 広告を外したこと、残したads.txt、プライバシーポリシー
 - **13 Jev Shadow Evaluation 設計**: TypeSafe AI Jevによる決定論的監査の非破壊的シャドウ判定・Gemini出力検証
 - **GITHUB_WEBHOOK_SETUP**: GitHub Webhook 自動デプロイ設定マニュアル (人間向け手順書)

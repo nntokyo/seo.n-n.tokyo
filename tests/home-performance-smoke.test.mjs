@@ -21,27 +21,17 @@ test('only interactive homepage component is client-side', () => {
   assert.match(staticContent, /home-deferred-content/);
 });
 
-test('AdSense does not block first render', () => {
-  const layout = read('apps/frontend/src/app/layout.tsx');
-  assert.doesNotMatch(layout, /strategy="beforeInteractive"/);
-  assert.match(layout, /strategy="lazyOnload"/);
-});
-
-test('AdSense stays below the fold and outside the deferred container', () => {
-  const page = read('apps/frontend/src/app/page.tsx');
-  const staticContent = read('apps/frontend/src/app/_components/HomeStaticContent.tsx');
-
-  // ファーストビューを描画するclient componentより後ろに静的コンテンツを置く。
-  const interactiveIndex = page.indexOf('<HomeInteractive');
-  const staticIndex = page.indexOf('<HomeStaticContent');
-  assert.ok(interactiveIndex >= 0 && staticIndex >= 0);
-  assert.ok(interactiveIndex < staticIndex, 'static AdSense content must stay below the interactive hero');
-
-  // content-visibility: auto の内側では広告コードが要素サイズを取得できないため、外側に置く。
-  const adIndex = staticContent.indexOf('<AdSenseUnit');
-  const deferredIndex = staticContent.indexOf('className="home-deferred-content"');
-  assert.ok(adIndex >= 0 && deferredIndex >= 0);
-  assert.ok(adIndex < deferredIndex, 'AdSenseUnit must be rendered outside .home-deferred-content');
+test('no advertising script or slot is rendered, and ads.txt stays', () => {
+  const app = new URL('../apps/frontend/', import.meta.url);
+  const files = [...fs.readdirSync(new URL('src/', app), { recursive: true }).map((f) => `src/${f}`), 'next.config.ts', 'next.config.mjs', 'next.config.js']
+    .filter((f) => /\.(tsx?|m?js|css)$/.test(f) && fs.existsSync(new URL(f, app)));
+  assert.ok(files.length > 20);
+  for (const file of files) {
+    const source = fs.readFileSync(new URL(file, app), 'utf8');
+    assert.doesNotMatch(source, /adsbygoogle|googlesyndication|doubleclick|fundingchoices|AdSenseUnit|ca-pub-|ADSENSE_(CLIENT|SLOT)_ID/, file);
+  }
+  assert.match(read('apps/frontend/src/app/ads.txt/route.ts'), /GOOGLE_ADSENSE_PUBLISHER_ID/);
+  assert.match(read('ecosystem.config.cjs'), /GOOGLE_ADSENSE_PUBLISHER_ID: process\.env\.GOOGLE_ADSENSE_PUBLISHER_ID/);
 });
 
 test('Google Hub uses current Gemini label and explains sparse GSC data', () => {

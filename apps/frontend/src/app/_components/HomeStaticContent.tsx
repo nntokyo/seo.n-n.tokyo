@@ -15,19 +15,10 @@ import {
   TrendingUp,
   Zap,
 } from 'lucide-react';
-import { AdSenseUnit } from './AdSenseUnit';
 
 export function HomeStaticContent() {
   return (
     <>
-      {/*
-        AdSenseは content-visibility コンテナの外に置く。
-        content-visibility: auto の内側にある広告は、未描画の間に広告コードが
-        要素サイズを取得できず配信結果が不安定になるため、below-the-fold の
-        位置を保ったままコンテナの外側で描画する。
-      */}
-      <AdSenseUnit placement="home" />
-
       <div className="home-deferred-content">
         {/* 4. Core Features Section (Grid with Refero Aesthetics) */}
         <section id="features" className="py-20 border-t border-white/[0.08] bg-[#080B11]">

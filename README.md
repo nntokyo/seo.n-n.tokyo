@@ -99,7 +99,7 @@ flowchart TD
 | [`docs/09_META_DEFECT_DETECTION.md`](./docs/09_META_DEFECT_DETECTION.md) | **メタ不具合・競合・文字化け仕様書**| タグ重複、Mojibake、Canonical不整合、SSR遅延注入、Hreflang |
 | [`docs/10_CRAWLER_AND_SCRAPING_ENGINE.md`](./docs/10_CRAWLER_AND_SCRAPING_ENGINE.md) | **クローラー・SPA描画判定仕様書** | WAF対策、ハイドレーション待機、CMPバナー無効化、チェックポイント再開 |
 | [`docs/11_OSS_SUPPORT_PROGRAMS.md`](./docs/11_OSS_SUPPORT_PROGRAMS.md) | **OSS支援制度と申請準備** | Codex for Open Source、Codex open source fund、Claude for Open Source、申請証拠の整備方針 |
-| [`docs/12_ADSENSE_AND_PRIVACY.md`](./docs/12_ADSENSE_AND_PRIVACY.md) | **Google AdSense・広告表示・プライバシー運用** | 環境変数、ads.txt、安全な広告配置、CMP、審査と障害対応 |
+| [`docs/12_ADSENSE_AND_PRIVACY.md`](./docs/12_ADSENSE_AND_PRIVACY.md) | **Google AdSense・プライバシー運用** | 広告を外したこと、残したads.txt、再び出すときの条件 |
 | [`docs/13_JEV_SHADOW_EVALUATION.md`](./docs/13_JEV_SHADOW_EVALUATION.md) | **Jev Shadow Evaluation 設計** | TypeSafe AI Jevによる決定論的監査の非破壊的シャドウ判定・Gemini出力検証 |
 
 ---

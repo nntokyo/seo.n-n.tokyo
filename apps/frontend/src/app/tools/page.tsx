@@ -12,7 +12,6 @@ import {
   ShieldCheck,
   Terminal,
 } from 'lucide-react';
-import { AdSenseUnit } from '../_components/AdSenseUnit';
 
 export const metadata: Metadata = {
   title: 'SEOツール一覧',
@@ -175,8 +174,6 @@ export default function ToolsPage() {
           </div>
         </div>
       </section>
-
-      <AdSenseUnit placement="tools" className="mt-4" />
 
       <footer className="border-t border-white/[0.08] px-4 py-8 text-center text-xs text-slate-500">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-center gap-4">

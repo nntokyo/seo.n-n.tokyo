@@ -27,21 +27,6 @@ test('tools hub groups public product capabilities by user goal', () => {
   assert.match(page, /\/projects/);
 });
 
-test('public content tools have explicit separated ad placements', () => {
-  const ad = read('apps/frontend/src/app/_components/AdSenseUnit.tsx');
-  const llms = read('apps/frontend/src/app/tools/llms-txt/page.tsx');
-  const sitemap = read('apps/frontend/src/app/tools/sitemap-analyzer/page.tsx');
-  const tools = read('apps/frontend/src/app/tools/page.tsx');
-
-  assert.match(ad, /data-ad-placement=/);
-  assert.match(ad, /aria-label="広告"/);
-  assert.match(ad, /min-h-\[140px\]/);
-  assert.match(ad, /if \(!isConfigured\) return null/);
-  assert.match(llms, /placement="tool-content"/);
-  assert.match(sitemap, /placement="tool-content"/);
-  assert.match(tools, /placement="tools"/);
-});
-
 test('tools hub is included in sitemap', () => {
   const sitemap = read('apps/frontend/src/app/sitemap.ts');
   assert.match(sitemap, /\$\{baseUrl\}\/tools`/);
