@@ -4,7 +4,8 @@ import crypto from 'node:crypto';
 import { AlertSettings, TeamMember, ApiKeyRecord } from '@seo/shared';
 import { hashToken, safeEqual } from './security.js';
 import { storedPath } from './stored-path.js';
-import { DATA_DIR_MODE, DATA_FILE_MODE } from './data-permissions.js';
+import { DATA_DIR_MODE } from './data-permissions.js';
+import { writeDataFile } from './data-file.js';
 
 const settingsDir = path.resolve(process.cwd(), '.data', 'settings');
 fs.mkdirSync(settingsDir, { recursive: true, mode: DATA_DIR_MODE });
@@ -19,7 +20,7 @@ const settingFiles = (suffix: string): string[] => fs.readdirSync(settingsDir).f
 const readJson = <T>(file: string, fallback: T): T => {
   try { return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : fallback; } catch { return fallback; }
 };
-const writeJson = (file: string, value: unknown) => fs.writeFileSync(file, JSON.stringify(value, null, 2), { encoding: 'utf8', mode: DATA_FILE_MODE });
+const writeJson = (file: string, value: unknown) => writeDataFile(file, JSON.stringify(value, null, 2));
 
 const defaultAlerts: AlertSettings = {
   enabled: false,
@@ -116,8 +117,12 @@ export function verifyApiKey(rawKey: string, requiredScope: 'read' | 'write' | '
     const keys = readJson<StoredApiKey[]>(file, []);
     const found = keys.find((key) => safeEqual(key.tokenHash, hashToken(rawKey)) && (key.scopes.includes(requiredScope) || key.scopes.includes('admin')));
     if (found) {
-      found.lastUsedAt = new Date().toISOString();
-      writeJson(file, keys);
+      // 書き込みの間はほかのリクエストも待つので、最後に使った時刻の記録は 1 分に 1 回までにする
+      const now = Date.now();
+      if (!found.lastUsedAt || now - Date.parse(found.lastUsedAt) >= 60_000) {
+        found.lastUsedAt = new Date(now).toISOString();
+        writeJson(file, keys);
+      }
       const { tokenHash: _tokenHash, ownerId: _ownerId, ...key } = found;
       return { ownerId: found.ownerId, key };
     }

@@ -3,7 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { FullAuditResult } from '@seo/shared';
 import { storedPath } from './stored-path.js';
-import { DATA_DIR_MODE, DATA_FILE_MODE } from './data-permissions.js';
+import { DATA_DIR_MODE } from './data-permissions.js';
+import { writeDataFile } from './data-file.js';
 
 // 旧形式 (audit_<時刻>_<5文字>) と新形式 (audit_<時刻>_<base64url>) の両方を受け付ける。
 // パス区切りや "." を含む値は拒否し、保存先ディレクトリの外を参照させない。
@@ -52,17 +53,10 @@ export function createAuditStore(options: AuditStoreOptions) {
   };
 
   const persist = (id: string, stored: StoredAudit) => {
-    // 別名に書いてから入れ替える。途中で止まっても、元の結果を失わない
-    const destination = filePath(id);
-    const temporary = `${destination}.${process.pid}.tmp`;
     try {
-      fs.writeFileSync(temporary, JSON.stringify(stored), { encoding: 'utf8', mode: DATA_FILE_MODE });
-      // umask に関わらず、決めた権限にする
-      fs.chmodSync(temporary, DATA_FILE_MODE);
-      fs.renameSync(temporary, destination);
+      writeDataFile(filePath(id), JSON.stringify(stored));
     } catch (error) {
       onWriteError?.(error);
-      try { fs.rmSync(temporary, { force: true }); } catch {}
     }
   };
 
