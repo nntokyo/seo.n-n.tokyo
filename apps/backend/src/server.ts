@@ -1,5 +1,6 @@
 import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify';
 import cors from '@fastify/cors';
+import { removeLeftoverTemporaries } from './data-file.js';
 import { alignDataPermissions } from './data-permissions.js';
 import { analyzeHtml } from './analyzer.js';
 import { checkSitemap } from './sitemap.js';
@@ -120,6 +121,7 @@ async function main() {
 
   // 永続化ディレクトリ設定 (.data/audits)
   const baseDataDir = process.env.DATA_DIR || path.resolve(process.cwd(), '.data', 'audits');
+  removeLeftoverTemporaries(path.resolve(process.cwd(), '.data'));
   alignDataPermissions(path.resolve(process.cwd(), '.data'));
   alignDataPermissions(baseDataDir);
 

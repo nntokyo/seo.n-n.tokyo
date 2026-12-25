@@ -3,7 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { AuthUser, AuthTokenResponse, RegisterRequest, LoginRequest } from '@seo/shared';
 import { hashToken } from './security.js';
-import { DATA_DIR_MODE, DATA_FILE_MODE } from './data-permissions.js';
+import { DATA_DIR_MODE } from './data-permissions.js';
+import { writeDataFile } from './data-file.js';
 
 const authDataDir = path.resolve(process.cwd(), '.data', 'auth');
 try {
@@ -83,14 +84,18 @@ function loadAuthData() {
 
 function saveUsers() {
   try {
-    fs.writeFileSync(USERS_FILE, JSON.stringify(Array.from(usersMap.values()), null, 2), { encoding: 'utf8', mode: DATA_FILE_MODE });
-  } catch {}
+    writeDataFile(USERS_FILE, JSON.stringify(Array.from(usersMap.values()), null, 2));
+  } catch (error) {
+    console.error('ユーザーの一覧を保存できませんでした', (error as NodeJS.ErrnoException).code);
+  }
 }
 
 function saveSessions() {
   try {
-    fs.writeFileSync(SESSIONS_FILE, JSON.stringify(Array.from(sessionsMap.values()), null, 2), { encoding: 'utf8', mode: DATA_FILE_MODE });
-  } catch {}
+    writeDataFile(SESSIONS_FILE, JSON.stringify(Array.from(sessionsMap.values()), null, 2));
+  } catch (error) {
+    console.error('ログインの記録を保存できませんでした', (error as NodeJS.ErrnoException).code);
+  }
 }
 
 loadAuthData();

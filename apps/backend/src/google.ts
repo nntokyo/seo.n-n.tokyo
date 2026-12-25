@@ -15,7 +15,8 @@ import {
   WebRiskData,
 } from '@seo/shared';
 import { storedPath } from './stored-path.js';
-import { DATA_DIR_MODE, DATA_FILE_MODE } from './data-permissions.js';
+import { DATA_DIR_MODE } from './data-permissions.js';
+import { writeDataFile } from './data-file.js';
 
 // ブラウザー分離セッション管理用ストア
 export interface GoogleSessionRecord {
@@ -76,7 +77,7 @@ if (unreadableSessions > 0) console.error(`読み込めない Google 連携の�
 function saveSession(rec: GoogleSessionRecord) {
   sessionStore.set(rec.sessionId, rec);
   try {
-    fs.writeFileSync(storedPath(sessionDir, `${rec.sessionId}.json`), encryptSecret(JSON.stringify(rec)), { encoding: 'utf8', mode: DATA_FILE_MODE });
+    writeDataFile(storedPath(sessionDir, `${rec.sessionId}.json`), encryptSecret(JSON.stringify(rec)));
   } catch (error) {
     sessionStore.delete(rec.sessionId);
     throw error;
@@ -371,10 +372,7 @@ function writePsiCache(targetUrl: string, entry: PsiCacheEntry): void {
   rememberPsi(targetUrl, entry);
   try {
     fs.mkdirSync(psiCacheDir, { recursive: true, mode: DATA_DIR_MODE });
-    const destination = psiCachePath(targetUrl);
-    const temporary = `${destination}.${process.pid}.tmp`;
-    fs.writeFileSync(temporary, JSON.stringify(entry), { encoding: 'utf8', mode: DATA_FILE_MODE });
-    fs.renameSync(temporary, destination);
+    writeDataFile(psiCachePath(targetUrl), JSON.stringify(entry));
   } catch {}
 }
 

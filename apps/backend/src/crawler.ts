@@ -24,7 +24,8 @@ import {
   FooterNavigationItem,
 } from '@seo/shared';
 import { storedPath } from './stored-path.js';
-import { DATA_DIR_MODE, DATA_FILE_MODE } from './data-permissions.js';
+import { DATA_DIR_MODE } from './data-permissions.js';
+import { writeDataFile } from './data-file.js';
 
 export interface InternalCrawlState {
   session: CrawlSessionSummary;
@@ -62,7 +63,7 @@ function saveCrawlToDisk(sessionId: string, state: InternalCrawlState) {
       edges: state.edges,
       brokenLinks: state.brokenLinks,
     };
-    fs.writeFileSync(filePath, JSON.stringify(serialized), { encoding: 'utf8', mode: DATA_FILE_MODE });
+    writeDataFile(filePath, JSON.stringify(serialized));
   } catch {}
 }
 

@@ -10,7 +10,8 @@ import {
 } from '@seo/shared';
 import { decryptSecret, encryptSecret } from './security.js';
 import { storedPath } from './stored-path.js';
-import { DATA_DIR_MODE, DATA_FILE_MODE } from './data-permissions.js';
+import { DATA_DIR_MODE } from './data-permissions.js';
+import { writeDataFile } from './data-file.js';
 
 const projectsDataDir = path.resolve(process.cwd(), '.data', 'projects');
 const projectHistoryDir = path.resolve(process.cwd(), '.data', 'project-history');
@@ -51,7 +52,7 @@ function saveProjectToDisk(p: ProjectRecord) {
       if (persisted.googleSettings.geminiApiKey) persisted.googleSettings.geminiApiKey = encryptSecret(persisted.googleSettings.geminiApiKey);
       if (persisted.googleSettings.serviceAccountJson) persisted.googleSettings.serviceAccountJson = encryptSecret(persisted.googleSettings.serviceAccountJson);
     }
-    fs.writeFileSync(storedPath(projectsDataDir, `${p.id}.json`), JSON.stringify(persisted), { encoding: 'utf8', mode: DATA_FILE_MODE });
+    writeDataFile(storedPath(projectsDataDir, `${p.id}.json`), JSON.stringify(persisted));
   } catch (error) {
     console.error('プロジェクトの保存に失敗しました', error);
     throw error;
@@ -257,7 +258,7 @@ export function recordAuditToProject(projectId: string, audit: FullAuditResult):
       list = JSON.parse(fs.readFileSync(historyFile, 'utf8'));
     }
     list.unshift(historyItem);
-    fs.writeFileSync(historyFile, JSON.stringify(list.slice(0, 100)), { encoding: 'utf8', mode: DATA_FILE_MODE });
+    writeDataFile(historyFile, JSON.stringify(list.slice(0, 100)));
   } catch {}
 }
 
