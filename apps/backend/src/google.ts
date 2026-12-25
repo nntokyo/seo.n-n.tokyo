@@ -186,7 +186,8 @@ export async function exchangeOAuthCode(code: string, redirectUri: string): Prom
     });
     if (userRes.ok) {
       const user = await userRes.json();
-      email = user.email;
+      // Google が確認済みと答えたアドレスだけを使う。値が無いときも使わない
+      email = user.verified_email === true ? user.email : undefined;
       name = user.name;
       picture = user.picture;
       googleId = user.id;

@@ -38,22 +38,32 @@ const LOGIN_WINDOW_MS = 15 * 60 * 1000;
 const LOGIN_BLOCK_MS = 15 * 60 * 1000;
 const MAX_LOGIN_FAILURES = 5;
 const MAX_VERIFICATION_ATTEMPTS = 5;
+// コードを作り直しても戻らない、アドレスごとの失敗の数。6 桁のコードの総当たりを止める
+const verificationFailures = new Map<string, { count: number; startedAt: number }>();
+const VERIFICATION_FAILURE_WINDOW_MS = 24 * 3600 * 1000;
+const MAX_VERIFICATION_FAILURES_PER_EMAIL = 20;
 const VERIFICATION_RESEND_COOLDOWN_MS = 60 * 1000;
 const SCRYPT_KEY_LENGTH = 64;
 
 function loadAuthData() {
-  try {
-    if (fs.existsSync(USERS_FILE)) {
-      const list: StoredUser[] = JSON.parse(fs.readFileSync(USERS_FILE, 'utf8'));
-      for (const u of list) {
-        // デフォルトでemailVerifiedが存在しない既存ユーザーは互換性のためtrueまたはprovider===GOOGLEで判定
-        if (u.emailVerified === undefined) {
-          u.emailVerified = u.provider === 'GOOGLE' || u.role === 'ADMIN';
-        }
-        usersMap.set(u.id, u);
-      }
+  // 読めない一覧のまま動くと、次の保存で全員の登録を上書きしてしまう。起動を止めて気づけるようにする
+  if (fs.existsSync(USERS_FILE)) {
+    let list: StoredUser[];
+    try {
+      list = JSON.parse(fs.readFileSync(USERS_FILE, 'utf8'));
+      if (!Array.isArray(list)) throw new Error('not a list');
+    } catch {
+      // 解析エラーの文には中身の一部が入り得るので、出さない
+      throw new Error('ユーザーの一覧 (.data/auth/users.json) を読み込めません');
     }
-  } catch {}
+    for (const u of list) {
+      // デフォルトでemailVerifiedが存在しない既存ユーザーは互換性のためtrueまたはprovider===GOOGLEで判定
+      if (u.emailVerified === undefined) {
+        u.emailVerified = u.provider === 'GOOGLE' || u.role === 'ADMIN';
+      }
+      usersMap.set(u.id, u);
+    }
+  }
 
   try {
     if (fs.existsSync(SESSIONS_FILE)) {
@@ -124,6 +134,21 @@ export function generateVerificationCode(): string {
   return crypto.randomInt(100000, 1000000).toString();
 }
 
+function assertVerificationAllowed(email: string) {
+  const state = verificationFailures.get(email);
+  if (!state) return;
+  if (Date.now() - state.startedAt > VERIFICATION_FAILURE_WINDOW_MS) verificationFailures.delete(email);
+  else if (state.count >= MAX_VERIFICATION_FAILURES_PER_EMAIL) {
+    throw new Error('このメールアドレスの認証コードの試行回数が上限に達しました。24時間後に再試行してください');
+  }
+}
+
+function recordVerificationFailure(email: string) {
+  const state = verificationFailures.get(email) ?? { count: 0, startedAt: Date.now() };
+  state.count += 1;
+  verificationFailures.set(email, state);
+}
+
 function assertLoginAllowed(email: string) {
   const state = loginAttempts.get(email);
   if (!state) return;
@@ -152,7 +177,18 @@ function clearLoginFailures(email: string) {
   loginAttempts.delete(email);
 }
 
+// 管理者は、保存済みの権限か、ADMIN_EMAILS に書いた確認済みのメールアドレスだけで決める。
+// 登録の順番では決めない（一覧が空のときに、誰でも管理者になれてしまうため）。
+function promoteConfiguredAdmin(user: StoredUser) {
+  if (!user.emailVerified || user.role === 'ADMIN') return;
+  const admins = (process.env.ADMIN_EMAILS || '').split(',').map((v) => v.trim().toLowerCase()).filter(Boolean);
+  if (!admins.includes(user.email.toLowerCase())) return;
+  user.role = 'ADMIN';
+  saveUsers();
+}
+
 function createSessionForUser(user: StoredUser): AuthTokenResponse {
+  promoteConfiguredAdmin(user);
   const token = `seo_token_${crypto.randomBytes(32).toString('hex')}`;
   const expiresAt = Date.now() + 30 * 24 * 3600 * 1000; // 30日有効
 
@@ -202,7 +238,6 @@ export function registerWithPassword(req: RegisterRequest): AuthTokenResponse & 
   const passwordHash = hashPassword(req.password, salt);
   const userId = `usr_${Date.now().toString(36)}_${crypto.randomBytes(4).toString('hex')}`;
   const defaultName = req.name?.trim() || email.split('@')[0];
-  const isFirstUser = usersMap.size === 0;
 
   const verificationCode = generateVerificationCode();
   const verificationExpires = Date.now() + 24 * 3600 * 1000; // 24時間
@@ -212,15 +247,15 @@ export function registerWithPassword(req: RegisterRequest): AuthTokenResponse & 
     email,
     name: defaultName,
     provider: 'LOCAL',
-    role: isFirstUser ? 'ADMIN' : 'MEMBER',
-    emailVerified: isFirstUser, // 最初の管理者は自動認証、それ以外は要認証
-    verificationCode: isFirstUser ? undefined : verificationCode,
-    verificationExpires: isFirstUser ? undefined : verificationExpires,
+    role: 'MEMBER',
+    emailVerified: false,
+    verificationCode,
+    verificationExpires,
     passwordSalt: salt,
     passwordHash,
     passwordAlgorithm: 'scrypt-v1',
     verificationAttempts: 0,
-    verificationLastSentAt: isFirstUser ? undefined : Date.now(),
+    verificationLastSentAt: Date.now(),
     createdAt: new Date().toISOString(),
   };
 
@@ -228,10 +263,7 @@ export function registerWithPassword(req: RegisterRequest): AuthTokenResponse & 
   saveUsers();
 
   const sessionRes = createSessionForUser(newUser);
-  return {
-    ...sessionRes,
-    verificationCode: newUser.emailVerified ? undefined : verificationCode,
-  };
+  return { ...sessionRes, verificationCode };
 }
 
 // 2. メールアドレス＋パスワードによるログイン
@@ -273,19 +305,31 @@ export function loginOrCreateWithGoogle(googleUser: {
   picture?: string;
 }): AuthTokenResponse {
   const email = googleUser.email.trim().toLowerCase();
-  let found: StoredUser | null = null;
-
-  for (const u of usersMap.values()) {
-    if (u.googleId === googleUser.googleId || u.email.toLowerCase() === email) {
-      found = u;
-      break;
+  // Google の ID の一致を先に見る。一覧の並びで相手が変わらないように、2 回に分けて探す
+  const users = [...usersMap.values()];
+  let found = users.find((u) => u.googleId === googleUser.googleId);
+  if (!found) {
+    found = users.find((u) => u.email.toLowerCase() === email);
+    if (found && !found.emailVerified) {
+      // 未確認のアドレスは、本人でない人が先に使った可能性がある。その登録を引き継ぐと、先の人のログイン・
+      // API キー・プロジェクトを共有してしまう。アドレスだけを外し、本人には新しい登録を作る
+      found.email = '';
+      found.verificationCode = undefined;
+      found.verificationExpires = undefined;
+      found = undefined;
+    } else if (found?.googleId) {
+      throw new Error('このメールアドレスは、別の Google アカウントとつながっています');
     }
   }
 
   if (found) {
-    // 既存ユーザーのGoogle ID / アバター更新 (Googleログインはメール認証済みに昇格)
     found.googleId = googleUser.googleId;
-    found.emailVerified = true;
+    // Google が確認したのは Google 側のアドレスだけ。画面で変えたアドレスは、コードで確認するまで未確認のままにする
+    if (found.email.toLowerCase() === email) {
+      found.emailVerified = true;
+      found.verificationCode = undefined;
+      found.verificationExpires = undefined;
+    }
     if (googleUser.picture) found.avatarUrl = googleUser.picture;
     if (googleUser.name && !found.name) found.name = googleUser.name;
     usersMap.set(found.id, found);
@@ -303,7 +347,7 @@ export function loginOrCreateWithGoogle(googleUser: {
     googleId: googleUser.googleId,
     avatarUrl: googleUser.picture,
     emailVerified: true,
-    role: usersMap.size === 0 ? 'ADMIN' : 'MEMBER',
+    role: 'MEMBER',
     createdAt: new Date().toISOString(),
   };
 
@@ -497,6 +541,7 @@ export function verifyEmailCode(userId: string, code: string): AuthUser {
     };
   }
 
+  assertVerificationAllowed(user.email);
   if (user.verificationExpires && user.verificationExpires < Date.now()) {
     throw new Error('認証コードの有効期限が切れています。再送信してください');
   }
@@ -510,6 +555,7 @@ export function verifyEmailCode(userId: string, code: string): AuthUser {
     Buffer.from(code.trim()).toString('hex'),
   )) {
     user.verificationAttempts = (user.verificationAttempts || 0) + 1;
+    recordVerificationFailure(user.email);
     saveUsers();
     throw new Error('認証コードが一致しません');
   }
@@ -517,6 +563,7 @@ export function verifyEmailCode(userId: string, code: string): AuthUser {
   user.emailVerified = true;
   user.verificationCode = undefined;
   user.verificationExpires = undefined;
+  promoteConfiguredAdmin(user);
 
   usersMap.set(userId, user);
   saveUsers();
@@ -542,6 +589,10 @@ export function resendVerificationCode(userId: string): { verificationCode: stri
 
   if (user.emailVerified) {
     throw new Error('このメールアドレスは既に認証済みです');
+  }
+
+  if (!user.email) {
+    throw new Error('メールアドレスが登録されていません。新しいメールアドレスを登録してください');
   }
 
   const now = Date.now();
