@@ -65,7 +65,11 @@ function saveSession(rec: GoogleSessionRecord) {
 // 既存の平文OAuthセッションも起動時に暗号化形式へ移行する。
 for (const session of sessionStore.values()) saveSession(session);
 
+// 発行する ID は randomUUID() だけなので、それ以外の形は受け付けない
+const SESSION_ID_PATTERN = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+
 export function deleteSession(sessionId: string) {
+  if (!SESSION_ID_PATTERN.test(sessionId)) return;
   sessionStore.delete(sessionId);
   try {
     const p = path.join(sessionDir, `${sessionId}.json`);
