@@ -54,7 +54,10 @@ function saveCrawlToDisk(sessionId: string, state: InternalCrawlState) {
   } catch {}
 }
 
+const CRAWL_ID_PATTERN = /^crawl_[0-9A-Za-z_-]{1,64}$/;
+
 function loadCrawlFromDisk(sessionId: string): InternalCrawlState | null {
+  if (!CRAWL_ID_PATTERN.test(sessionId)) return null;
   try {
     const filePath = path.join(crawlDataDir, `${sessionId}.json`);
     if (fs.existsSync(filePath)) {
