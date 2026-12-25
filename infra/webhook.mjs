@@ -12,6 +12,7 @@ import crypto from 'node:crypto';
 import http from 'node:http';
 import fs from 'node:fs';
 import { spawn, execFileSync } from 'node:child_process';
+import { requestLogLine } from './webhook-log.mjs';
 import { classifyDeploy, markFromOutput, isAsyncTrigger, STATUS_ALREADY_LATEST, STATUS_STARTED } from './webhook-result.mjs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
@@ -149,6 +150,14 @@ function reply(res, statusCode, body) {
 }
 
 const server = http.createServer((req, res) => {
+  // 時刻、接続元、結果だけを残す。署名・本文は残さない
+  if (req.method === 'POST') {
+    // 途中で切れるとソケットの接続元が読めなくなるので、受けた時点で控える
+    const peer = req.socket.remoteAddress;
+    const forwardedFor = req.headers['x-forwarded-for'];
+    res.on('close', () => console.log(requestLogLine({ status: res.headersSent ? res.statusCode : 0, peer, forwardedFor })));
+  }
+
   if (req.method === 'GET' && (req.url === '/health' || req.url === '/' || req.url === '/webhook')) {
     reply(res, 200, { status: 'ok', service: 'seo-deploy-webhook', deploying: isDeploying, signatureVerification: Boolean(secret) });
     return;

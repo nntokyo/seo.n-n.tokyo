@@ -124,6 +124,8 @@ GitHubリポジトリ（`git@nntokyo:nntokyo/seo.n-n.tokyo.git`）の Settings >
 - 認証コード再送: 60秒のクールダウン
 - セッショントークン: 平文ではなくSHA-256ハッシュを保存
 
+Google連携の認証情報は `.data/google-sessions` に暗号化して保存し、連携から7日で削除します。読めない記録は消さず、起動時に件数だけをログに出します。
+
 現行のusers/sessionsは互換性維持のため `.data/auth/*.json` を継続利用します。次段階ではPrisma/PostgreSQLへ `AuthUser` / `AuthSession` / `EmailVerification` 相当のモデルを追加し、既存JSONを一度だけ読み込むmigrationスクリプトで移行します。移行完了まではJSONファイルをバックアップ対象とし、ファイル権限をサーバー実行ユーザーのみに制限します。
 
 ---

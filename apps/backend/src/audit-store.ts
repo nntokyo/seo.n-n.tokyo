@@ -2,6 +2,8 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { FullAuditResult } from '@seo/shared';
+import { storedPath } from './stored-path.js';
+import { DATA_DIR_MODE, DATA_FILE_MODE } from './data-permissions.js';
 
 // 旧形式 (audit_<時刻>_<5文字>) と新形式 (audit_<時刻>_<base64url>) の両方を受け付ける。
 // パス区切りや "." を含む値は拒否し、保存先ディレクトリの外を参照させない。
@@ -34,10 +36,10 @@ export function createAuditStore(options: AuditStoreOptions) {
   const { dir, maxCached = 500, findLegacyOwner, onWriteError } = options;
   const cache = new Map<string, StoredAudit>();
   try {
-    fs.mkdirSync(dir, { recursive: true });
+    fs.mkdirSync(dir, { recursive: true, mode: DATA_DIR_MODE });
   } catch {}
 
-  const filePath = (id: string) => path.join(dir, `${id}.json`);
+  const filePath = (id: string) => storedPath(dir, `${id}.json`);
 
   const remember = (id: string, stored: StoredAudit) => {
     cache.delete(id);
@@ -46,6 +48,21 @@ export function createAuditStore(options: AuditStoreOptions) {
       const oldest = cache.keys().next().value;
       if (oldest === undefined) break;
       cache.delete(oldest);
+    }
+  };
+
+  const persist = (id: string, stored: StoredAudit) => {
+    // 別名に書いてから入れ替える。途中で止まっても、元の結果を失わない
+    const destination = filePath(id);
+    const temporary = `${destination}.${process.pid}.tmp`;
+    try {
+      fs.writeFileSync(temporary, JSON.stringify(stored), { encoding: 'utf8', mode: DATA_FILE_MODE });
+      // umask に関わらず、決めた権限にする
+      fs.chmodSync(temporary, DATA_FILE_MODE);
+      fs.renameSync(temporary, destination);
+    } catch (error) {
+      onWriteError?.(error);
+      try { fs.rmSync(temporary, { force: true }); } catch {}
     }
   };
 
@@ -67,12 +84,24 @@ export function createAuditStore(options: AuditStoreOptions) {
   // 起動時にディスク上の既存レポートを復元
   try {
     for (const file of fs.readdirSync(dir)) {
+      // 書き込みの途中で止まったときに残った一時ファイル
+      if (/^audit_[0-9A-Za-z_-]+\.json\.\d+\.tmp$/.test(file)) {
+        try { fs.rmSync(storedPath(dir, file), { force: true }); } catch {}
+        continue;
+      }
       if (!file.endsWith('.json')) continue;
       const id = file.slice(0, -'.json'.length);
       if (!isValidAuditId(id)) continue;
       try {
         const stored = JSON.parse(fs.readFileSync(filePath(id), 'utf8')) as StoredAudit;
-        if (stored?.id === id) remember(id, stored);
+        if (stored?.id !== id) continue;
+        // 所有者を保存していない旧データは、分かるうちに書き込む。プロジェクトを消すと引けなくなるため
+        const legacyOwner = stored._ownerId ? undefined : findLegacyOwner?.(id);
+        if (legacyOwner) {
+          stored._ownerId = legacyOwner;
+          persist(id, stored);
+        }
+        remember(id, stored);
       } catch {}
     }
   } catch {}
@@ -98,11 +127,7 @@ export function createAuditStore(options: AuditStoreOptions) {
       }
       const stored: StoredAudit = ownerId ? { ...audit, _ownerId: ownerId } : { ...audit };
       remember(audit.id, stored);
-      try {
-        fs.writeFileSync(filePath(audit.id), JSON.stringify(stored), 'utf8');
-      } catch (error) {
-        onWriteError?.(error);
-      }
+      persist(audit.id, stored);
       return toPublic(stored);
     },
 

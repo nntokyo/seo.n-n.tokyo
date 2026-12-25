@@ -23,6 +23,8 @@ import {
   RedirectInternalLinkItem,
   FooterNavigationItem,
 } from '@seo/shared';
+import { storedPath } from './stored-path.js';
+import { DATA_DIR_MODE, DATA_FILE_MODE } from './data-permissions.js';
 
 export interface InternalCrawlState {
   session: CrawlSessionSummary;
@@ -38,19 +40,19 @@ const crawlStateMap = new Map<string, InternalCrawlState>();
 // クロール永続化ディレクトリ (.data/crawls)
 const crawlDataDir = path.resolve(process.cwd(), '.data', 'crawls');
 try {
-  fs.mkdirSync(crawlDataDir, { recursive: true });
+  fs.mkdirSync(crawlDataDir, { recursive: true, mode: DATA_DIR_MODE });
 } catch {}
 
 function saveCrawlToDisk(sessionId: string, state: InternalCrawlState) {
   try {
-    const filePath = path.join(crawlDataDir, `${sessionId}.json`);
+    const filePath = storedPath(crawlDataDir, `${sessionId}.json`);
     const serialized = {
       session: state.session,
       nodes: Array.from(state.nodes.values()),
       edges: state.edges,
       brokenLinks: state.brokenLinks,
     };
-    fs.writeFileSync(filePath, JSON.stringify(serialized), 'utf8');
+    fs.writeFileSync(filePath, JSON.stringify(serialized), { encoding: 'utf8', mode: DATA_FILE_MODE });
   } catch {}
 }
 
@@ -59,7 +61,7 @@ const CRAWL_ID_PATTERN = /^crawl_[0-9A-Za-z_-]{1,64}$/;
 function loadCrawlFromDisk(sessionId: string): InternalCrawlState | null {
   if (!CRAWL_ID_PATTERN.test(sessionId)) return null;
   try {
-    const filePath = path.join(crawlDataDir, `${sessionId}.json`);
+    const filePath = storedPath(crawlDataDir, `${sessionId}.json`);
     if (fs.existsSync(filePath)) {
       const raw = fs.readFileSync(filePath, 'utf8');
       const data = JSON.parse(raw);

@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import type { GoogleSessionStatus } from '@seo/shared';
+import { GOOGLE_DISCONNECT_CONFIRM, GOOGLE_REVOKE_NOTICE } from '../../google/revoke-notice';
 import {
   ShieldCheck,
   CheckCircle2,
@@ -26,6 +27,7 @@ export default function IntegrationsSettingsPage() {
   const [authLoading, setAuthLoading] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [disconnectError, setDisconnectError] = useState('');
+  const [disconnecting, setDisconnecting] = useState(false);
 
   useEffect(() => {
     fetch(`${API_BASE}/api/v1/integrations/google/session`, { credentials: 'include' })
@@ -51,6 +53,8 @@ export default function IntegrationsSettingsPage() {
   };
 
   const handleDisconnect = async () => {
+    if (!confirm(GOOGLE_DISCONNECT_CONFIRM)) return;
+    setDisconnecting(true);
     setMessage('');
     setDisconnectError('');
     try {
@@ -60,9 +64,12 @@ export default function IntegrationsSettingsPage() {
       });
       if (!res.ok) throw new Error(String(res.status));
       setSessionData(null);
-      setMessage('Google連携を解除しました');
+      const { revoked } = await res.json().catch(() => ({ revoked: false }));
+      setMessage(revoked ? 'Google連携を解除しました' : GOOGLE_REVOKE_NOTICE);
     } catch {
       setDisconnectError('Google連携を解除できませんでした。時間をおいてもう一度お試しください。');
+    } finally {
+      setDisconnecting(false);
     }
   };
 
@@ -208,7 +215,8 @@ export default function IntegrationsSettingsPage() {
             {sessionData?.isConnected ? (
               <button
                 onClick={handleDisconnect}
-                className="px-4 py-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/20 text-rose-300 text-xs font-mono transition-colors cursor-pointer"
+                disabled={disconnecting}
+                className="disabled:opacity-50 px-4 py-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/20 text-rose-300 text-xs font-mono transition-colors cursor-pointer"
               >
                 連携を解除する
               </button>

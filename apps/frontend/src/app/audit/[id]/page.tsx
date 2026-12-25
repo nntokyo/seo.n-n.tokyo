@@ -122,7 +122,7 @@ export default function AuditDetailPage() {
             return;
           }
         }
-        throw new Error('診断結果が見つからないか、有効期限が切れています。下記からURLを入力して再診断を行ってください。');
+        throw new Error('診断結果が見つからないか、見る権限がありません。下記からURLを入力して再診断を行ってください。');
       }
 
       const data = await res.json();
@@ -194,7 +194,7 @@ export default function AuditDetailPage() {
           <div>
             <h2 className="text-base font-bold text-white mb-1">診断レポートが見つかりません</h2>
             <p className="text-xs text-slate-400 leading-relaxed">
-              {errorMsg || 'サーバー再起動または有効期限によりキャッシュが更新されました。URLを入力して即座に最新診断を実行できます。'}
+              {errorMsg || '診断結果を読み込めませんでした。URLを入力すると、最新の診断を実行できます。'}
             </p>
           </div>
 

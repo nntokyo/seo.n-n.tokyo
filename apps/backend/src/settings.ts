@@ -3,16 +3,23 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { AlertSettings, TeamMember, ApiKeyRecord } from '@seo/shared';
 import { hashToken, safeEqual } from './security.js';
+import { storedPath } from './stored-path.js';
+import { DATA_DIR_MODE, DATA_FILE_MODE } from './data-permissions.js';
 
 const settingsDir = path.resolve(process.cwd(), '.data', 'settings');
-fs.mkdirSync(settingsDir, { recursive: true });
+fs.mkdirSync(settingsDir, { recursive: true, mode: DATA_DIR_MODE });
 
 const ownerKey = (ownerId: string) => crypto.createHash('sha256').update(ownerId).digest('hex');
-const fileFor = (ownerId: string, kind: string) => path.join(settingsDir, `${ownerKey(ownerId)}-${kind}.json`);
+const fileFor = (ownerId: string, kind: string) => storedPath(settingsDir, `${ownerKey(ownerId)}-${kind}.json`);
+// アプリが作らない名前のファイルが混ざっていても、ほかの設定の読み込みを止めない
+const settingFiles = (suffix: string): string[] => fs.readdirSync(settingsDir).flatMap((name) => {
+  if (!name.endsWith(suffix)) return [];
+  try { return [storedPath(settingsDir, name)]; } catch { return []; }
+});
 const readJson = <T>(file: string, fallback: T): T => {
   try { return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : fallback; } catch { return fallback; }
 };
-const writeJson = (file: string, value: unknown) => fs.writeFileSync(file, JSON.stringify(value, null, 2), { encoding: 'utf8', mode: 0o600 });
+const writeJson = (file: string, value: unknown) => fs.writeFileSync(file, JSON.stringify(value, null, 2), { encoding: 'utf8', mode: DATA_FILE_MODE });
 
 const defaultAlerts: AlertSettings = {
   enabled: false,
@@ -38,8 +45,8 @@ export function saveAlertSettings(ownerId: string, settings: Partial<AlertSettin
 
 export function listEnabledAlertOwners(): string[] {
   const owners = new Set<string>();
-  for (const file of fs.readdirSync(settingsDir).filter((name) => name.endsWith('-alerts.json'))) {
-    const stored = readJson<Record<string, unknown>>(path.join(settingsDir, file), {});
+  for (const file of settingFiles('-alerts.json')) {
+    const stored = readJson<Record<string, unknown>>(file, {});
     if (stored.enabled === true && typeof stored.__ownerId === 'string') owners.add(stored.__ownerId);
   }
   return [...owners];
@@ -105,12 +112,12 @@ export function revokeApiKey(ownerId: string, id: string): boolean {
 }
 
 export function verifyApiKey(rawKey: string, requiredScope: 'read' | 'write' | 'admin' = 'read'): { ownerId: string; key: ApiKeyRecord } | null {
-  for (const file of fs.readdirSync(settingsDir).filter((name) => name.endsWith('-api-keys.json'))) {
-    const keys = readJson<StoredApiKey[]>(path.join(settingsDir, file), []);
+  for (const file of settingFiles('-api-keys.json')) {
+    const keys = readJson<StoredApiKey[]>(file, []);
     const found = keys.find((key) => safeEqual(key.tokenHash, hashToken(rawKey)) && (key.scopes.includes(requiredScope) || key.scopes.includes('admin')));
     if (found) {
       found.lastUsedAt = new Date().toISOString();
-      writeJson(path.join(settingsDir, file), keys);
+      writeJson(file, keys);
       const { tokenHash: _tokenHash, ownerId: _ownerId, ...key } = found;
       return { ownerId: found.ownerId, key };
     }
