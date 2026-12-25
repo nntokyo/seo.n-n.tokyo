@@ -26,7 +26,7 @@ export default function PrivacyPage() {
           <section>
             <h2 className="text-xl font-semibold text-white">Google Analytics</h2>
             <p className="mt-3">
-              利用状況の把握にGoogle Analyticsを使用します。GoogleはCookie等を用いて利用情報を収集する場合があります。データの取り扱いはGoogleのポリシーに基づきます。
+              利用状況の把握にGoogle Analyticsを使用します。「同意」を選ぶまで計測は行わず、Googleへの送信もCookieの保存もしません。選択は、各ページの下部にある「Cookie の設定」からいつでも変更できます。同意した場合、GoogleはCookie等を用いて利用情報を収集します。診断したURLは、送信する情報から外します。データの取り扱いはGoogleのポリシーに基づきます。
             </p>
           </section>
           <section>
@@ -64,7 +64,7 @@ export default function PrivacyPage() {
           <section>
             <h2 className="text-xl font-semibold text-white">Cookieの管理</h2>
             <p className="mt-3">
-              Cookieはブラウザの設定で削除または拒否できます。拒否した場合、一部の機能が正常に動作しないことがあります。
+              アクセス解析のCookieは、各ページの下部にある「Cookie の設定」で拒否できます。Cookieはブラウザの設定で削除または拒否することもできます。拒否した場合、一部の機能が正常に動作しないことがあります。
             </p>
           </section>
           <section>

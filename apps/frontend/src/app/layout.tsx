@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
-import { GoogleAnalytics } from '@next/third-parties/google';
 import './globals.css';
+import { AnalyticsConsent } from './_components/AnalyticsConsent';
 import { StructuredData } from './_components/StructuredData';
 
 const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || 'https://seo.n-n.tokyo';
@@ -89,11 +89,13 @@ export default function RootLayout({
             },
           ]}
         />
+        {/* 同意の画面はここに出す。キーボードと読み上げで、本文より先に届くようにする */}
+        <div id="consent-slot" />
         {children}
+        {process.env.NODE_ENV === 'production' && gaMeasurementId && (
+          <AnalyticsConsent gaId={gaMeasurementId} />
+        )}
       </body>
-      {process.env.NODE_ENV === 'production' && gaMeasurementId && (
-        <GoogleAnalytics gaId={gaMeasurementId} />
-      )}
     </html>
   );
 }

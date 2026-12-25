@@ -27,6 +27,11 @@ body {
   overflow-x: hidden;
 }
 
+/* 同意の画面が出ている間、キーボードで移った先が画面の下に隠れないようにする */
+html:has([data-consent-panel]) {
+  scroll-padding-bottom: 14rem;
+}
+
 /* 微細な黒曜石グリッド背景 */
 .obsidian-grid {
   background-image: 
