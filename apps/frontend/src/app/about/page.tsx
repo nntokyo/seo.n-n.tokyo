@@ -28,7 +28,7 @@ export default function AboutPage() {
           <section>
             <h2 className="text-xl font-semibold text-white">運営と収益</h2>
             <p className="mt-3">
-              運営者はRYO MIURAです。サーバーやAPIなどの運営費の一部を、Google AdSenseによる広告収益でまかないます。広告の有無によって診断結果を変更することはありません。
+              運営者はRYO MIURAです。広告は掲載していません。
             </p>
           </section>
           <section>

@@ -3,7 +3,7 @@ import Link from 'next/link';
 
 export const metadata: Metadata = {
   title: 'プライバシーポリシー',
-  description: 'SEO Analyzerにおけるアクセス解析、広告、入力データの取り扱いを説明します。',
+  description: 'SEO Analyzerにおけるアクセス解析と入力データの取り扱いを説明します。',
   alternates: {
     canonical: '/privacy',
   },
@@ -30,12 +30,6 @@ export default function PrivacyPage() {
             </p>
           </section>
           <section>
-            <h2 className="text-xl font-semibold text-white">Google AdSense</h2>
-            <p className="mt-3">
-              広告配信にGoogle AdSenseを使用します。Googleやそのパートナーは、Cookie、端末識別子等を使用して、閲覧履歴や関心に基づく広告、またはパーソナライズされていない広告を表示する場合があります。対象地域では、同意管理画面から選択を変更できます。
-            </p>
-          </section>
-          <section>
             <h2 className="text-xl font-semibold text-white">第三者への送信と外部サービス</h2>
             <p className="mt-3">
               診断機能の提供に必要な範囲で、入力URLや解析結果の一部をGoogleの各種APIへ送信することがあります。また、TypeSafe AI Jevの試験機能を有効にしている場合、HTML全文ではなく、URL、メタ情報、診断ルールの結果など必要最小限の抽出済みSEO情報をTypeSafe AIへ送信し、改善優先度等の参考判定を取得することがあります。パスワード、Cookie、認証トークン、APIキー、フォーム入力値はJevの評価対象へ含めません。法令に基づく場合を除き、取得情報を目的外で販売しません。
@@ -44,9 +38,7 @@ export default function PrivacyPage() {
           <section>
             <h2 className="text-xl font-semibold text-white">Cookieの管理</h2>
             <p className="mt-3">
-              Cookieはブラウザの設定で削除または拒否できます。拒否した場合、一部の機能や広告表示が正常に動作しないことがあります。Googleによる広告データの利用については
-              <a className="ml-1 text-cyan-400 hover:text-cyan-300" href="https://policies.google.com/technologies/ads?hl=ja" target="_blank" rel="noreferrer">Googleの広告ポリシー</a>
-              をご確認ください。
+              Cookieはブラウザの設定で削除または拒否できます。拒否した場合、一部の機能が正常に動作しないことがあります。
             </p>
           </section>
           <section>
