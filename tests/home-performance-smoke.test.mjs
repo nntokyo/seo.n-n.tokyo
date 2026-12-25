@@ -58,7 +58,7 @@ test('Google Hub uses current Gemini label and explains sparse GSC data', () => 
   // 設定画面は、API が返す項目名（isConnected）を共通の型で読む。any にすると食い違いに気づけない。
   assert.match(read('apps/frontend/src/app/settings/integrations/page.tsx'), /useState<GoogleSessionStatus \| null>/);
 
-  // バックエンドは照会URLに関わらずシステムPageSpeedキーを許可する。
+  // バックエンドは照会URLに関わらず、回数の上限の中でシステムPageSpeedキーを許可する。
   const server = read('apps/backend/src/server.ts');
-  assert.match(server, /allowSystemApiKey:\s*true/);
+  assert.match(server, /allowSystemApiKey: \(\) => takeSharedKey\(request\.ip\)/);
 });

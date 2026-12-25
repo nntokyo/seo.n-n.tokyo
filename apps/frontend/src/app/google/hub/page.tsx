@@ -40,6 +40,7 @@ import {
   Ga4MetricsData,
   GeminiProposalData
 } from '@seo/shared';
+import { apiErrorMessage } from '../../../lib/api-error';
 
 // 28日間の表示回数がこの値未満の場合は、CTRや平均順位を結論づけるには
 // データが不足しているとみなし、画面上で明示する。
@@ -151,7 +152,7 @@ function GoogleHubContent() {
       });
 
       if (!res.ok) {
-        throw new Error('Google公式統合データの取得に失敗しました');
+        throw new Error(await apiErrorMessage(res, 'Google公式統合データの取得に失敗しました'));
       }
 
       const data: GoogleHubDataResponse = await res.json();

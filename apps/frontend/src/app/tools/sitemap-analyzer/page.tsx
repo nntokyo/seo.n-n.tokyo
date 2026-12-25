@@ -24,6 +24,7 @@ import {
   FileCheck
 } from 'lucide-react';
 import { SitemapValidationResult, AuditMetric } from '@seo/shared';
+import { apiErrorMessage } from '../../../lib/api-error';
 
 interface AnalyzeOutcome {
   sitemapResult: SitemapValidationResult;
@@ -63,7 +64,7 @@ export default function SitemapAnalyzerPage() {
       });
 
       if (!res.ok) {
-        throw new Error('サイトマップの解析・検証に失敗しました');
+        throw new Error(await apiErrorMessage(res, 'サイトマップの解析・検証に失敗しました'));
       }
 
       const data = await res.json();

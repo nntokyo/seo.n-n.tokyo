@@ -12,7 +12,15 @@ test('security review is explicit, passive, and indexed as a public tool', () =>
   assert.match(server, /safeFetchUrlWithMetadata\(targetUrl/);
   assert.match(server, /maxBytes:\s*2 \* 1024 \* 1024/);
   assert.match(server, /maxRedirects:\s*5/);
-  assert.match(server, /allowSecurityReview/);
   assert.match(server, /requestCount: fetchResult\.requestCount/);
   assert.match(sitemap, /\/tools\/security-review/);
+});
+
+test('外部への取得を伴う API は、どれも接続元ごとの上限を通る', () => {
+  const server = fs.readFileSync('apps/backend/src/server.ts', 'utf8');
+  for (const [route, hook] of [
+    ['audit/quick', 'limitFetch'], ['api/audit/quick', 'limitFetch'], ['crawl/links', 'limitFetch'],
+    ['tools/generate-llms-txt', 'limitFetch'], ['tools/validate-sitemap', 'limitFetch'],
+    ['tools/security-review', 'limitSecurityReview'], ['crawl/start', 'limitCrawl'], ['google/hub-data', 'limitHub'],
+  ]) assert.ok(server.includes(`'/api/v1/${route}', { onRequest: ${hook} }`), route);
 });

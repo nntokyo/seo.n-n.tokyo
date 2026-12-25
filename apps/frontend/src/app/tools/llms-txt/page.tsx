@@ -16,6 +16,7 @@ import {
   Layers,
   ArrowRight,
 } from 'lucide-react';
+import { apiErrorMessage } from '../../../lib/api-error';
 
 export default function LlmsTxtToolPage() {
   const [targetUrl, setTargetUrl] = useState('https://seo.n-n.tokyo');
@@ -51,7 +52,7 @@ export default function LlmsTxtToolPage() {
       });
 
       if (!res.ok) {
-        throw new Error('llms.txtの合成に失敗しました');
+        throw new Error(await apiErrorMessage(res, 'llms.txtの合成に失敗しました'));
       }
 
       const data = await res.json();

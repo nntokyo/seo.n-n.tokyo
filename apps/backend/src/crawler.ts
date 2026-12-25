@@ -36,6 +36,16 @@ export interface InternalCrawlState {
 }
 
 const crawlStateMap = new Map<string, InternalCrawlState>();
+const MAX_CRAWLS_IN_MEMORY = 100;
+
+// 終わったものはディスクから読み直せるので、古い順にメモリから外す
+function rememberCrawl(sessionId: string, state: InternalCrawlState) {
+  crawlStateMap.set(sessionId, state);
+  for (const [id, old] of crawlStateMap) {
+    if (crawlStateMap.size <= MAX_CRAWLS_IN_MEMORY) break;
+    if (id !== sessionId && old.session.status !== 'running') crawlStateMap.delete(id);
+  }
+}
 
 // クロール永続化ディレクトリ (.data/crawls)
 const crawlDataDir = path.resolve(process.cwd(), '.data', 'crawls');
@@ -77,7 +87,7 @@ function loadCrawlFromDisk(sessionId: string): InternalCrawlState | null {
         visited: new Set(nodeMap.keys()),
         queue: [],
       };
-      crawlStateMap.set(sessionId, state);
+      rememberCrawl(sessionId, state);
       return state;
     }
   } catch {}
@@ -96,7 +106,9 @@ export function addProgressListener(sessionId: string, listener: ProgressListene
 }
 
 export function removeProgressListener(sessionId: string, listener: ProgressListener) {
-  progressListeners.get(sessionId)?.delete(listener);
+  const listeners = progressListeners.get(sessionId);
+  listeners?.delete(listener);
+  if (listeners?.size === 0) progressListeners.delete(sessionId);
 }
 
 function emitProgress(sessionId: string, event: CrawlProgressEvent) {
@@ -199,7 +211,7 @@ export async function startCrawlSession(targetUrl: string, maxPages = 60): Promi
     queue: [{ url: normUrl, depth: 0 }],
   };
 
-  crawlStateMap.set(sessionId, state);
+  rememberCrawl(sessionId, state);
 
   executeCrawlLoop(sessionId).catch((err) => {
     console.error(`[Crawl ${sessionId}] Error:`, err);

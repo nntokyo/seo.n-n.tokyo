@@ -58,26 +58,33 @@ export default function CrawlProgressPage() {
       } catch {}
     };
 
+    let poll: ReturnType<typeof setInterval> | undefined;
     es.onerror = () => {
       // 接続エラー時は定期ポーリングにフォールバック
-      const poll = setInterval(async () => {
+      if (poll) return;
+      poll = setInterval(async () => {
         try {
           const res = await fetch(`/api/v1/crawl/${sessionId}/status`);
-          if (res.ok) {
+          if (res.status === 404) {
+            clearInterval(poll);
+            es.close();
+            setErrorMsg('クロールの結果が見つかりません。もう一度クロールを開始してください。');
+          } else if (res.ok) {
             const data = await res.json();
             setSession(data);
             if (data.status === 'completed') {
               setIsCompleted(true);
               clearInterval(poll);
+              es.close();
             }
           }
         } catch {}
       }, 2000);
-      return () => clearInterval(poll);
     };
 
     return () => {
       es.close();
+      clearInterval(poll);
     };
   }, [sessionId]);
 
@@ -129,46 +136,52 @@ export default function CrawlProgressPage() {
                 <span className="truncate max-w-lg">{session?.targetUrl || 'クロール対象URL'}</span>
               </h2>
             </div>
-            <div className="flex items-center gap-2 self-start sm:self-auto">
-              <span
-                className={`text-xs font-mono px-3 py-1 rounded-full font-bold flex items-center gap-1.5 ${
-                  isCompleted
-                    ? 'bg-emerald-500/10 border border-emerald-500/30 text-emerald-400'
-                    : 'bg-cyan-500/10 border border-cyan-500/30 text-cyan-400 animate-pulse'
-                }`}
-              >
-                {isCompleted ? (
-                  <>
-                    <CheckCircle2 className="w-3.5 h-3.5" />
-                    <span>クロール完了</span>
-                  </>
-                ) : (
-                  <>
-                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                    <span>巡回中 ({percent}%)</span>
-                  </>
-                )}
-              </span>
-            </div>
+            {!errorMsg && (
+              <div className="flex items-center gap-2 self-start sm:self-auto">
+                <span
+                  className={`text-xs font-mono px-3 py-1 rounded-full font-bold flex items-center gap-1.5 ${
+                    isCompleted
+                      ? 'bg-emerald-500/10 border border-emerald-500/30 text-emerald-400'
+                      : 'bg-cyan-500/10 border border-cyan-500/30 text-cyan-400 animate-pulse'
+                  }`}
+                >
+                  {isCompleted ? (
+                    <>
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      <span>クロール完了</span>
+                    </>
+                  ) : (
+                    <>
+                      <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                      <span>巡回中 ({percent}%)</span>
+                    </>
+                  )}
+                </span>
+              </div>
+            )}
           </div>
 
           {/* Progress Bar */}
-          <div className="space-y-2">
-            <div className="w-full h-2.5 bg-black/50 rounded-full overflow-hidden border border-white/10 p-0.5">
-              <div
-                className="h-full bg-gradient-to-r from-cyan-500 to-blue-500 rounded-full transition-all duration-300"
-                style={{ width: `${percent}%` }}
-              />
+          {errorMsg ? (
+            <p role="alert" className="text-sm text-amber-300">{errorMsg}</p>
+          ) : (
+            <div className="space-y-2">
+              <div className="w-full h-2.5 bg-black/50 rounded-full overflow-hidden border border-white/10 p-0.5">
+                <div
+                  className="h-full bg-gradient-to-r from-cyan-500 to-blue-500 rounded-full transition-all duration-300"
+                  style={{ width: `${percent}%` }}
+                />
+              </div>
+              <div className="flex justify-between text-xs font-mono text-slate-400">
+                <span className="truncate max-w-md">
+                  {progress ? `巡回中: ${progress.currentUrl}` : isCompleted ? '全ノードの解析が完了しました' : '準備中...'}
+                </span>
+                <span>
+                  {progress ? `${progress.crawledCount} / ${session?.maxPages || 60} ページ` : ''}
+                </span>
+              </div>
             </div>
-            <div className="flex justify-between text-xs font-mono text-slate-400">
-              <span className="truncate max-w-md">
-                {progress ? `巡回中: ${progress.currentUrl}` : isCompleted ? '全ノードの解析が完了しました' : '準備中...'}
-              </span>
-              <span>
-                {progress ? `${progress.crawledCount} / ${session?.maxPages || 60} ページ` : ''}
-              </span>
-            </div>
-          </div>
+          )}
 
           {/* KPI Mini Grid */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2">

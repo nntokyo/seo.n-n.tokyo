@@ -24,15 +24,15 @@ module.exports = {
         PORT: "5601",
         HOST: "127.0.0.1",
         // 再読み込みのとき、pm2 はここに名前を書いたものしか渡さない。deploy.sh が読み込んだ .env から、バックエンドが使うものだけを渡す。
-        // 誰でも使える /google/hub-data に回数の制限を入れるまで使わせない。初回の起動ではシェルの値も渡るので、空で上書きする
+        // 誰でも使える口には PageSpeed 専用の鍵だけを使う。初回の起動ではシェルの値も渡るので、空で上書きする
         GOOGLE_API_KEY: "",
-        GOOGLE_PAGESPEED_API_KEY: "",
         ...fromEnv([
           "NEXT_PUBLIC_APP_URL",
           "ENCRYPTION_MASTER_KEY",
           "GOOGLE_CLIENT_ID",
           "GOOGLE_CLIENT_SECRET",
           "GOOGLE_REDIRECT_URI",
+          "GOOGLE_PAGESPEED_API_KEY",
           "GOOGLE_WEB_RISK_API_KEY",
           "GEMINI_API_KEY",
           "GEMINI_MODEL",

@@ -23,7 +23,7 @@ test('バックエンドが読む設定は、理由があって外したもの�
   const fixed = new Set(['NODE_ENV', 'PORT', 'HOST']);
   const notPassed = new Set([
     'DATA_DIR', 'BACKEND_PORT', // 本番では既定の値を使う
-    'GOOGLE_API_KEY', 'GOOGLE_PAGESPEED_API_KEY', // 誰でも使える口に回数の制限を入れるまで渡さない
+    'GOOGLE_API_KEY', // 誰でも使える口には、PageSpeed 専用の鍵だけを使う
   ]);
   const used = new Set();
   for (const file of fs.readdirSync(source).filter((name) => name.endsWith('.ts') && !name.endsWith('.test.ts'))) {
@@ -39,5 +39,5 @@ test('使わない秘密は渡さず、消した設定は空で上書きする',
   for (const name of ['DEPLOY_WEBHOOK_SECRET', 'DATABASE_URL']) assert.ok(!(name in env), name);
   assert.equal(env.GEMINI_API_KEY, '');
   // 初回の起動でシェルの値が渡らないよう、名前を省かず空にしておく
-  for (const name of ['GOOGLE_API_KEY', 'GOOGLE_PAGESPEED_API_KEY']) assert.equal(env[name], '', name);
+  assert.equal(env.GOOGLE_API_KEY, '');
 });
