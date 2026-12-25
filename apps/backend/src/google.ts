@@ -156,6 +156,7 @@ export function getSessionStatus(sessionId?: string): GoogleSessionStatus {
 
 type OAuthPurpose = 'integration' | 'login';
 const oauthStates = new Map<string, { purpose: OAuthPurpose; expiresAt: number }>();
+const MAX_OAUTH_STATES = 50_000;
 
 // OAuth2 認証開始URL生成。stateは短時間だけ保持し、コールバックで一度だけ消費する。
 export function createOAuthAuthUrl(redirectUri: string, purpose: OAuthPurpose = 'integration'): { url: string; state: string } {
@@ -178,7 +179,14 @@ export function createOAuthAuthUrl(redirectUri: string, purpose: OAuthPurpose = 
   }
 
   const state = crypto.randomBytes(32).toString('base64url');
-  oauthStates.set(state, { purpose, expiresAt: Date.now() + 10 * 60 * 1000 });
+  // ログインしていない人も呼べるので、増え続けないようにする。入れた順に並ぶので、先頭から期限切れと上限を超えた分を捨てる。
+  // 断らずに古いものを捨てるのは、1 人の大量の要求で全員のログインを止められないようにするため
+  const now = Date.now();
+  for (const [key, value] of oauthStates) {
+    if (value.expiresAt >= now && oauthStates.size < MAX_OAUTH_STATES) break;
+    oauthStates.delete(key);
+  }
+  oauthStates.set(state, { purpose, expiresAt: now + 10 * 60 * 1000 });
   const params = new URLSearchParams({
     client_id: clientId,
     redirect_uri: redirectUri,
