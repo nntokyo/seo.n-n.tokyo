@@ -145,7 +145,7 @@ export default function ProjectDetailPage() {
 
       if (!res.ok) {
         const errJson = await res.json().catch(() => ({}));
-        throw new Error(errJson.error || '診断の実行に失敗しました');
+        throw new Error((res.status === 429 && errJson.message) || errJson.error || '診断の実行に失敗しました');
       }
 
       const result = await res.json();
@@ -556,7 +556,7 @@ export default function ProjectDetailPage() {
               </div>
 
               <div className="p-3 rounded-xl bg-amber-500/5 border border-amber-500/20 text-amber-300 text-[11px] leading-relaxed">
-                ※システム共通キーはスーパー管理者専用です。本番テナントの独立性確保のため、各プロジェクトのAPIキーをご登録ください。
+                ※共用で使えるのは PageSpeed のキーだけで、1日の回数に上限があります。ほかのシステム共通キーはスーパー管理者専用です。本番テナントの独立性確保のため、各プロジェクトのAPIキーをご登録ください。
               </div>
 
               <div className="flex items-center justify-end gap-3 pt-3 border-t border-white/10">

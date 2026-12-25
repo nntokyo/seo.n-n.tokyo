@@ -1,4 +1,4 @@
-import Fastify from 'fastify';
+import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify';
 import cors from '@fastify/cors';
 import { alignDataPermissions } from './data-permissions.js';
 import { analyzeHtml } from './analyzer.js';
@@ -74,6 +74,7 @@ import {
 import fs from 'node:fs';
 import path from 'node:path';
 import { safeFetchUrl, safeFetchUrlWithMetadata } from './url-security.js';
+import { clientKey, createRateLimiter, type RateLimit } from './rate-limit.js';
 import { tokenFromAuthorizationHeader, tokenFromCookieHeader } from './request-auth.js';
 import { evaluateAuditWithJev, getJevRuntimeStats } from './jev.js';
 import { sendAlertEmail, sendTeamInvitationEmail, sendVerificationEmail } from './mailer.js';
@@ -99,6 +100,8 @@ function setCookieHeaders(response: Response): string[] {
 
 async function main() {
   const fastify = Fastify({
+    // 前段の Caddy が付けた接続元だけを信じる
+    trustProxy: '127.0.0.1',
     // 検索文字列には Google の認可コードや診断した URL が入るので、ログに残さない
     logger: { serializers: { req: (req: any) => ({ method: req.method, url: String(req.url).split('?')[0], host: req.host, remoteAddress: req.ip }) } },
   });
@@ -128,26 +131,32 @@ async function main() {
     onWriteError: (err) => fastify.log.warn({ err }, 'Failed to persist audit result'),
   });
 
-  // 公開セキュリティレビューは能動スキャンではないが、外部取得を伴うため固定窓で制限する。
-  const securityReviewRate = new Map<string, { count: number; resetAt: number }>();
-  const allowSecurityReview = (key: string): boolean => {
-    const now = Date.now();
-    if (securityReviewRate.size > 1_000) {
-      for (const [storedKey, entry] of securityReviewRate) {
-        if (entry.resetAt <= now) securityReviewRate.delete(storedKey);
+  // ログインしなくても使える、外部への取得を伴う機能の回数の上限（接続元ごと）
+  const MINUTE = 60_000;
+  const limitBy = (...limits: RateLimit[]) => {
+    const limiters = limits.map((limit) => createRateLimiter(limit));
+    return async (request: FastifyRequest, reply: FastifyReply) => {
+      const key = clientKey(request.ip);
+      for (const take of limiters) {
+        const retryAfter = take(key);
+        if (retryAfter > 0) {
+          const wait = retryAfter < 60 ? `${retryAfter}秒` : retryAfter < 3600 ? `${Math.ceil(retryAfter / 60)}分` : `${Math.ceil(retryAfter / 3600)}時間`;
+          return reply
+            .header('Retry-After', String(retryAfter))
+            .status(429)
+            .send({ error: 'Too many requests', message: `回数の上限に達しました。${wait}後にもう一度実行してください。` });
+        }
       }
-    }
-
-    const current = securityReviewRate.get(key);
-    if (!current && securityReviewRate.size >= 5_000) return false;
-    if (!current || current.resetAt <= now) {
-      securityReviewRate.set(key, { count: 1, resetAt: now + 60_000 });
-      return true;
-    }
-    if (current.count >= 10) return false;
-    current.count += 1;
-    return true;
+    };
   };
+  const limitFetch = limitBy({ limit: 30, windowMs: MINUTE });
+  const limitSecurityReview = limitBy({ limit: 10, windowMs: MINUTE });
+  const limitCrawl = limitBy({ limit: 5, windowMs: 10 * MINUTE });
+  const limitHub = limitBy({ limit: 10, windowMs: MINUTE });
+  // 共用の PageSpeed の鍵で Google を呼ぶ直前に数える。1 日の枠を 1 つの接続元にも、全体でも使い切らせない
+  const takeSharedKeyByClient = createRateLimiter({ limit: 100, windowMs: 24 * 60 * MINUTE });
+  const takeSharedKeyInTotal = createRateLimiter({ limit: 5_000, windowMs: 24 * 60 * MINUTE });
+  const takeSharedKey = (ip: string) => takeSharedKeyByClient(clientKey(ip)) === 0 && takeSharedKeyInTotal('all') === 0;
 
   const readCookie = (request: any, name: string): string | undefined =>
     tokenFromCookieHeader(request.headers.cookie, name);
@@ -195,7 +204,7 @@ async function main() {
   });
 
   // 即時URL診断エンドポイント (Cheerio 実スクレイピング & 150+ルール解析)
-  fastify.post('/api/v1/audit/quick', async (request, reply) => {
+  fastify.post('/api/v1/audit/quick', { onRequest: limitFetch }, async (request, reply) => {
     const body = request.body as { url?: string };
     if (!body || !body.url) {
       return reply.status(400).send({ error: 'URL is required' });
@@ -253,7 +262,7 @@ async function main() {
   });
 
   // 外部連携向けAPIキー認証付き即時診断
-  fastify.post('/api/v1/api/audit/quick', async (request, reply) => {
+  fastify.post('/api/v1/api/audit/quick', { onRequest: limitFetch }, async (request, reply) => {
     const rawKey = request.headers['x-api-key'];
     const verified = typeof rawKey === 'string' ? verifyApiKey(rawKey, 'write') : null;
     if (!verified) return reply.status(401).send({ error: '有効な書き込み権限付きAPIキーが必要です' });
@@ -302,6 +311,8 @@ async function main() {
     // (他人のプロジェクト履歴にある ID は復元させない)
     const historyOwner = findAuditOwnerUserId(id);
     if (query.url && (!historyOwner || historyOwner === readerId)) {
+      await limitFetch(request, reply);
+      if (reply.sent) return reply;
       let targetUrl = query.url.trim();
       if (!targetUrl.startsWith('http://') && !targetUrl.startsWith('https://')) {
         targetUrl = `https://${targetUrl}`;
@@ -348,7 +359,7 @@ async function main() {
   });
 
   // 内部/外部リンク一覧取得エンドポイント
-  fastify.post('/api/v1/crawl/links', async (request, reply) => {
+  fastify.post('/api/v1/crawl/links', { onRequest: limitFetch }, async (request, reply) => {
     const body = request.body as { url?: string };
     if (!body || !body.url) {
       return reply.status(400).send({ error: 'URL is required' });
@@ -387,14 +398,7 @@ async function main() {
 
 
   // 公開サイトのパッシブ・セキュリティレビュー
-  fastify.post('/api/v1/tools/security-review', async (request, reply) => {
-    if (!allowSecurityReview(request.ip || 'unknown')) {
-      return reply
-        .header('Retry-After', '60')
-        .status(429)
-        .send({ error: 'Too many requests', message: '1分後にもう一度実行してください。' });
-    }
-
+  fastify.post('/api/v1/tools/security-review', { onRequest: limitSecurityReview }, async (request, reply) => {
     const body = (request.body || {}) as { url?: string };
     let targetUrl = (body.url || '').trim();
     if (!targetUrl) {
@@ -443,7 +447,7 @@ async function main() {
   });
 
   // llms.txt 動的生成ツールエンドポイント
-  fastify.post('/api/v1/tools/generate-llms-txt', async (request, reply) => {
+  fastify.post('/api/v1/tools/generate-llms-txt', { onRequest: limitFetch }, async (request, reply) => {
     const body = request.body as { url?: string; title?: string; description?: string };
     let siteUrl = (body.url || 'https://seo.n-n.tokyo').trim();
     if (!siteUrl.startsWith('http://') && !siteUrl.startsWith('https://')) {
@@ -501,7 +505,7 @@ ${linksSection}
   });
 
   // XMLサイトマップ単体検証エンドポイント
-  fastify.post('/api/v1/tools/validate-sitemap', async (request, reply) => {
+  fastify.post('/api/v1/tools/validate-sitemap', { onRequest: limitFetch }, async (request, reply) => {
     const body = request.body as { url?: string };
     let siteUrl = (body?.url || 'https://seo.n-n.tokyo').trim();
     if (!siteUrl.startsWith('http://') && !siteUrl.startsWith('https://')) {
@@ -599,7 +603,7 @@ ${linksSection}
   });
 
   // 5. Google統合ハブデータ取得 (PSI + GSC + GA4 + Gemini)
-  fastify.post('/api/v1/google/hub-data', async (request, reply) => {
+  fastify.post('/api/v1/google/hub-data', { onRequest: limitHub }, async (request, reply) => {
     const body = request.body as { url?: string; session_id?: string; projectId?: string };
     if (!body?.url || !body.url.trim()) {
       return reply.status(400).send({ error: 'URLを指定してください' });
@@ -650,7 +654,7 @@ ${linksSection}
         gscSiteUrl,
         ga4PropertyId,
         isSuperAdmin,
-        allowSystemApiKey: true,
+        allowSystemApiKey: () => takeSharedKey(request.ip),
       });
       return hubData;
     } catch (err: any) {
@@ -667,7 +671,7 @@ ${linksSection}
   // ==============================================================================
 
   // クロール開始 (SCR-10)
-  fastify.post('/api/v1/crawl/start', async (request, reply) => {
+  fastify.post('/api/v1/crawl/start', { onRequest: limitCrawl }, async (request, reply) => {
     const body = (request.body || {}) as { url?: string; maxPages?: number };
     if (!body.url) {
       return reply.status(400).send({ error: 'url is required' });
@@ -694,6 +698,7 @@ ${linksSection}
   // クロール進捗 Server-Sent Events (SCR-11)
   fastify.get('/sse/crawl/:sessionId', (request, reply) => {
     const { sessionId } = request.params as { sessionId: string };
+    if (!getCrawlSession(sessionId)) return reply.status(404).send({ error: 'Crawl session not found' });
     reply.raw.setHeader('Content-Type', 'text/event-stream');
     reply.raw.setHeader('Cache-Control', 'no-cache, no-transform');
     reply.raw.setHeader('Connection', 'keep-alive');

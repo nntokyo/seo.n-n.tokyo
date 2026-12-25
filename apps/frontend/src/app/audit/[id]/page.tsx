@@ -32,6 +32,7 @@ import {
 import { FullAuditResult, AuditMetric } from '@seo/shared';
 import { ActionPlanPanel } from '../../../components/ActionPlanPanel';
 import { metricPointLabel } from '../../../components/metric-point';
+import { apiErrorMessage } from '../../../lib/api-error';
 
 export default function AuditDetailPage() {
   const params = useParams();
@@ -48,6 +49,7 @@ export default function AuditDetailPage() {
   const [inlineUrl, setInlineUrl] = useState('');
   const [isReauditing, setIsReauditing] = useState(false);
   const [isReloading, setIsReloading] = useState(false);
+  const [reloadNotice, setReloadNotice] = useState<string | null>(null);
 
   const fetchAuditResult = async (forceReload = false) => {
     if (!id) return;
@@ -57,6 +59,7 @@ export default function AuditDetailPage() {
       setIsLoading(true);
     }
     setErrorMsg(null);
+    setReloadNotice(null);
 
     // 1. 強制リロード時でなければブラウザの sessionStorage を確認
     if (!forceReload && typeof window !== 'undefined') {
@@ -69,10 +72,6 @@ export default function AuditDetailPage() {
           return;
         } catch {}
       }
-    }
-
-    if (forceReload && typeof window !== 'undefined') {
-      try { sessionStorage.removeItem(`audit_${id}`); } catch {}
     }
 
     // 2. URLクエリパラメータの取得 (auto-recovery用)
@@ -98,6 +97,13 @@ export default function AuditDetailPage() {
           }
           return;
         }
+        // 保存してある古い結果を、最新のように見せない
+        if (refreshRes.status === 429) {
+          const message = await apiErrorMessage(refreshRes, '最新の診断を取得できませんでした。');
+          if (!audit) throw new Error(message);
+          setReloadNotice(`${message}表示しているのは前回の結果です。`);
+          return;
+        }
       }
 
       const endpoint = queryUrl
@@ -106,8 +112,9 @@ export default function AuditDetailPage() {
       const res = await fetch(endpoint);
 
       if (!res.ok) {
+        const notFound = '診断結果が見つからないか、見る権限がありません。下記からURLを入力して再診断を行ってください。';
         // 3. クエリURLがあれば即座にクイック診断を実行して復旧
-        if (queryUrl) {
+        if (queryUrl && res.status !== 429) {
           const autoRes = await fetch('/api/v1/audit/quick', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -121,8 +128,9 @@ export default function AuditDetailPage() {
             }
             return;
           }
+          throw new Error(await apiErrorMessage(autoRes, notFound));
         }
-        throw new Error('診断結果が見つからないか、見る権限がありません。下記からURLを入力して再診断を行ってください。');
+        throw new Error(await apiErrorMessage(res, notFound));
       }
 
       const data = await res.json();
@@ -151,7 +159,7 @@ export default function AuditDetailPage() {
         body: JSON.stringify({ url: inlineUrl }),
       });
       if (!res.ok) {
-        throw new Error('URLの診断に失敗しました。URLを確認してください。');
+        throw new Error(await apiErrorMessage(res, 'URLの診断に失敗しました。URLを確認してください。'));
       }
       const data = await res.json();
       setAudit(data);
@@ -349,6 +357,11 @@ export default function AuditDetailPage() {
           </div>
         </div>
       </header>
+      {reloadNotice && (
+        <p role="alert" className="px-4 py-3 text-center text-xs text-amber-300 bg-amber-500/10 border-b border-amber-500/20">
+          {reloadNotice}
+        </p>
+      )}
 
       {/* 2. Main Container */}
       <main className="flex-1 max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-8 space-y-8">

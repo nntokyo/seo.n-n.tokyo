@@ -323,6 +323,31 @@ const psiMemoryCache = new Map<string, PsiCacheEntry>();
 const psiInFlight = new Map<string, Promise<PsiCruxData>>();
 const PSI_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const psiCacheDir = path.resolve(process.cwd(), '.data', 'google-cache');
+const PSI_MEMORY_MAX = 500;
+const PSI_FILE_MAX_AGE_MS = 7 * PSI_CACHE_TTL_MS;
+
+function rememberPsi(targetUrl: string, entry: PsiCacheEntry): void {
+  psiMemoryCache.delete(targetUrl);
+  psiMemoryCache.set(targetUrl, entry);
+  if (psiMemoryCache.size > PSI_MEMORY_MAX) psiMemoryCache.delete(psiMemoryCache.keys().next().value!);
+}
+
+/** 7 日より古い測定の結果を消す。期限の 24 時間を過ぎても、429 のときの代わりに使うので、すぐには消さない */
+export function deleteOldPsiFiles(dir = psiCacheDir, now = Date.now()): void {
+  let names: string[] = [];
+  try {
+    names = fs.readdirSync(dir);
+  } catch {}
+  for (const name of names) {
+    if (!/^psi-[0-9a-f]{64}\.json$/.test(name)) continue;
+    try {
+      const file = storedPath(dir, name);
+      if (fs.statSync(file).mtimeMs < now - PSI_FILE_MAX_AGE_MS) fs.rmSync(file, { force: true });
+    } catch {}
+  }
+}
+setInterval(deleteOldPsiFiles, 24 * 3600 * 1000).unref();
+deleteOldPsiFiles();
 
 function psiCachePath(targetUrl: string): string {
   const key = crypto.createHash('sha256').update(targetUrl).digest('hex');
@@ -335,7 +360,7 @@ function readPsiCache(targetUrl: string): PsiCacheEntry | null {
   try {
     const parsed = JSON.parse(fs.readFileSync(psiCachePath(targetUrl), 'utf8')) as PsiCacheEntry;
     if (!parsed?.data || !Number.isFinite(parsed.cachedAt)) return null;
-    psiMemoryCache.set(targetUrl, parsed);
+    rememberPsi(targetUrl, parsed);
     return parsed;
   } catch {
     return null;
@@ -343,7 +368,7 @@ function readPsiCache(targetUrl: string): PsiCacheEntry | null {
 }
 
 function writePsiCache(targetUrl: string, entry: PsiCacheEntry): void {
-  psiMemoryCache.set(targetUrl, entry);
+  rememberPsi(targetUrl, entry);
   try {
     fs.mkdirSync(psiCacheDir, { recursive: true, mode: DATA_DIR_MODE });
     const destination = psiCachePath(targetUrl);
@@ -397,7 +422,7 @@ async function fetchCruxMetrics(targetUrl: string, apiKey?: string) {
 export async function fetchPsiData(
   targetUrl: string,
   customApiKey?: string,
-  allowSystemApiKey?: boolean
+  allowSystemApiKey?: () => boolean
 ): Promise<PsiCruxData> {
   const normUrl = targetUrl.trim();
   const cached = readPsiCache(normUrl);
@@ -420,7 +445,7 @@ export async function fetchPsiData(
 async function fetchPsiDataUncached(
   normUrl: string,
   customApiKey?: string,
-  allowSystemApiKey?: boolean,
+  allowSystemApiKey?: () => boolean,
   staleCache?: PsiCacheEntry | null
 ): Promise<PsiCruxData> {
 
@@ -428,6 +453,10 @@ async function fetchPsiDataUncached(
   const apiKey = customApiKey || (allowSystemApiKey ? (process.env.GOOGLE_PAGESPEED_API_KEY || process.env.GOOGLE_API_KEY) : undefined);
   if (!apiKey) {
     throw new Error('PageSpeed APIキーが利用できません。ログイン後にプロジェクト専用キーを設定してください');
+  }
+  if (!customApiKey && !allowSystemApiKey?.()) {
+    if (staleCache) return staleCache.data;
+    throw new Error('共用の測定回数が今日の上限に達しました。ログイン後にプロジェクト専用キーを設定すると、続けて測定できます');
   }
   const urlParams = new URLSearchParams({
     url: normUrl,
@@ -857,7 +886,8 @@ export async function getGoogleHubData(
     gscSiteUrl?: string;
     ga4PropertyId?: string;
     isSuperAdmin?: boolean;
-    allowSystemApiKey?: boolean;
+    /** 共用の鍵を使う直前に呼ぶ。上限に達していれば false */
+    allowSystemApiKey?: () => boolean;
   }
 ): Promise<GoogleHubDataResponse> {
   const session = getSession(sessionId);
@@ -866,7 +896,7 @@ export async function getGoogleHubData(
 
   // 並列実行 (PSI, GSC, GA4, Gemini)
   const [psiResult, gscResult, ga4Result, webRiskResult] = await Promise.allSettled([
-    fetchPsiData(targetUrl, options?.customGoogleApiKey, options?.isSuperAdmin || options?.allowSystemApiKey).catch((err) => {
+    fetchPsiData(targetUrl, options?.customGoogleApiKey, options?.isSuperAdmin ? () => true : options?.allowSystemApiKey).catch((err) => {
       errors.psi = err.message || 'PageSpeedデータの取得に失敗しました';
       return null;
     }),

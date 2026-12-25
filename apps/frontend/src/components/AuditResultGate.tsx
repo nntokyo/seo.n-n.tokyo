@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { AlertTriangle, ArrowLeft } from 'lucide-react';
 import type { FullAuditResult } from '@seo/shared';
+import { apiErrorMessage } from '../lib/api-error';
 
 export function useStoredAudit(id: string | undefined) {
   const [audit, setAudit] = useState<FullAuditResult | null>(null);
@@ -70,7 +71,7 @@ export function AuditMissing() {
         body: JSON.stringify({ url }),
       });
       if (!response.ok) {
-        throw new Error('URLの診断に失敗しました。URLを確認してください。');
+        throw new Error(await apiErrorMessage(response, 'URLの診断に失敗しました。URLを確認してください。'));
       }
       const data = await response.json();
       if (!data?.id) {
