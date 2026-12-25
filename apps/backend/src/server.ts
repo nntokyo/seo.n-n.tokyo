@@ -99,8 +99,12 @@ function setCookieHeaders(response: Response): string[] {
 
 async function main() {
   const fastify = Fastify({
-    logger: true,
+    // 検索文字列には Google の認可コードや診断した URL が入るので、ログに残さない
+    logger: { serializers: { req: (req: any) => ({ method: req.method, url: String(req.url).split('?')[0], host: req.host, remoteAddress: req.ip }) } },
   });
+
+  // 既定の 404 は、検索文字列の付いた URL をログに書く
+  fastify.setNotFoundHandler((_request, reply) => reply.status(404).send({ error: 'Not Found' }));
 
   const allowedOrigins = new Set([
     process.env.NEXT_PUBLIC_APP_URL || 'https://seo.n-n.tokyo',
@@ -553,6 +557,8 @@ ${linksSection}
       const redirectUri = process.env.GOOGLE_REDIRECT_URI || 'https://seo.n-n.tokyo/api/v1/integrations/google/callback';
       const session = await exchangeOAuthCode(query.code, redirectUri);
       if (purpose === 'login') {
+        // ログインでは Google の認証情報を使わない。失敗したときも残さないよう、先に消す
+        deleteSession(session.sessionId);
         if (!session.email || !session.googleId) {
           return reply.redirect('/login?error=google_profile_missing');
         }
@@ -562,7 +568,6 @@ ${linksSection}
           name: session.name || session.email.split('@')[0],
           picture: session.picture,
         });
-        deleteSession(session.sessionId);
         return reply
           .header('Set-Cookie', `seo_auth_token=${encodeURIComponent(authRes.token)}; Path=/; HttpOnly; SameSite=Lax${secureCookie}; Max-Age=${30 * 24 * 3600}`)
           .redirect('/login?google_login=success');

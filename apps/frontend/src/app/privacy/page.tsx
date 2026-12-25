@@ -3,7 +3,7 @@ import Link from 'next/link';
 
 export const metadata: Metadata = {
   title: 'プライバシーポリシー',
-  description: 'SEO Analyzerにおけるアクセス解析、広告、入力データの取り扱いを説明します。',
+  description: 'SEO Analyzerにおけるアクセス解析、Googleアカウント連携、入力データの取り扱いを説明します。',
   alternates: {
     canonical: '/privacy',
   },
@@ -15,7 +15,7 @@ export default function PrivacyPage() {
       <article className="mx-auto max-w-3xl rounded-2xl border border-white/10 bg-[#0F1623]/90 p-6 shadow-2xl sm:p-10">
         <Link href="/" className="text-sm text-cyan-400 hover:text-cyan-300">← SEO Analyzer 総合診断へ戻る</Link>
         <h1 className="mt-8 text-3xl font-bold text-white">プライバシーポリシー</h1>
-        <p className="mt-3 text-xs text-slate-500">制定日: 2026年9月15日</p>
+        <p className="mt-3 text-xs text-slate-500">制定日: 2026年9月15日 / 改定日: 2026年12月25日</p>
         <div className="mt-8 space-y-8 text-sm leading-7 text-slate-300">
           <section>
             <h2 className="text-xl font-semibold text-white">取得する情報</h2>
@@ -30,9 +30,29 @@ export default function PrivacyPage() {
             </p>
           </section>
           <section>
-            <h2 className="text-xl font-semibold text-white">Google AdSense</h2>
+            <h2 className="text-xl font-semibold text-white">広告</h2>
             <p className="mt-3">
-              広告配信にGoogle AdSenseを使用します。Googleやそのパートナーは、Cookie、端末識別子等を使用して、閲覧履歴や関心に基づく広告、またはパーソナライズされていない広告を表示する場合があります。対象地域では、同意管理画面から選択を変更できます。
+              本サイトは、現在、広告を表示していません。
+            </p>
+          </section>
+          <section>
+            <h2 className="text-xl font-semibold text-white">Googleアカウントでのログインと連携</h2>
+            <p className="mt-3">
+              Googleアカウントでログインすると、GoogleアカウントのID、メールアドレス、名前、プロフィール画像のURLを受け取り、会員登録とログインに使用します。ログインでは、Search ConsoleやGoogle Analyticsを読み取る許可は求めません。ログインの際にGoogleから受け取る認証情報は、暗号化して一時的に保存し、ログインの処理の中で削除します。
+            </p>
+            <p className="mt-3">
+              Googleアカウントを連携すると、ログインのときと同じ情報に加えて、許可された範囲で、そのアカウントで利用しているSearch ConsoleとGoogle Analyticsのデータを読み取り、画面に表示します。読み取ったデータは、本サイトのサーバーに保存しません。連携中にデータの取得やURLの検査をした場合と、URLの更新や削除をGoogleへ知らせる操作をした場合は、そのURLをGoogleへ送信します。
+            </p>
+            <p className="mt-3">
+              プロジェクトにGemini APIキーを設定している場合は、Google連携の画面でデータを取得するたびに、改善案を作るため、診断するURLと表示速度の測定値をGoogleのGemini APIへ送信します。Googleアカウントを連携しているときは、Search Consoleの合計クリック数と上位の検索語（最大5件）も送信します。Google Analyticsのデータは送信しません。
+            </p>
+            <p className="mt-3">
+              連携で受け取った認証情報とアカウントの情報は暗号化して保存し、連携を解除したとき、または連携から7日が過ぎたとき（その後1時間以内）に、稼働中のサーバーから削除します。障害に備えたバックアップには、削除したあとも一定の期間、情報が残ることがあります。会員登録の情報は、連携を解除しても削除されません。
+            </p>
+            <p className="mt-3">
+              連携は、連携したブラウザの<Link className="text-cyan-400 hover:text-cyan-300" href="/settings/integrations">連携の設定</Link>からいつでも解除できます。解除すると、Googleにも許可の取り消しを依頼し、同じGoogleアカウントで連携したほかのブラウザの連携も解除します。7日が過ぎて削除された場合や、取り消しを確認できなかった場合は、Google側の許可が残っていることがあります。残った許可は、
+              <a className="text-cyan-400 hover:text-cyan-300" href="https://myaccount.google.com/connections" target="_blank" rel="noreferrer">Googleアカウントの設定</a>
+              で取り消せます。
             </p>
           </section>
           <section>
@@ -44,9 +64,7 @@ export default function PrivacyPage() {
           <section>
             <h2 className="text-xl font-semibold text-white">Cookieの管理</h2>
             <p className="mt-3">
-              Cookieはブラウザの設定で削除または拒否できます。拒否した場合、一部の機能や広告表示が正常に動作しないことがあります。Googleによる広告データの利用については
-              <a className="ml-1 text-cyan-400 hover:text-cyan-300" href="https://policies.google.com/technologies/ads?hl=ja" target="_blank" rel="noreferrer">Googleの広告ポリシー</a>
-              をご確認ください。
+              Cookieはブラウザの設定で削除または拒否できます。拒否した場合、一部の機能が正常に動作しないことがあります。
             </p>
           </section>
           <section>
