@@ -9,7 +9,6 @@
     "typecheck": "tsc --noEmit --pretty false"
   },
   "dependencies": {
-    "@next/third-parties": "16.5.2",
     "@seo/shared": "workspace:*",
     "clsx": "^2.1.1",
     "lucide-react": "^1.47.0",

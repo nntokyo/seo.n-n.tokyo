@@ -10,7 +10,6 @@ test('frontend is upgraded to a patched Next.js 16 release with a pinned pnpm ru
 
   assert.equal(root.packageManager, 'pnpm@12.26.0');
   assert.match(frontend.dependencies.next, /^16\./);
-  assert.equal(frontend.dependencies['@next/third-parties'], frontend.dependencies.next);
 });
 
 test('same-origin API and SSE calls are proxied in development and preview environments', () => {
