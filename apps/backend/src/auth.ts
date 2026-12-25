@@ -3,10 +3,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { AuthUser, AuthTokenResponse, RegisterRequest, LoginRequest } from '@seo/shared';
 import { hashToken } from './security.js';
+import { DATA_DIR_MODE, DATA_FILE_MODE } from './data-permissions.js';
 
 const authDataDir = path.resolve(process.cwd(), '.data', 'auth');
 try {
-  fs.mkdirSync(authDataDir, { recursive: true });
+  fs.mkdirSync(authDataDir, { recursive: true, mode: DATA_DIR_MODE });
 } catch {}
 
 const USERS_FILE = path.join(authDataDir, 'users.json');
@@ -82,13 +83,13 @@ function loadAuthData() {
 
 function saveUsers() {
   try {
-    fs.writeFileSync(USERS_FILE, JSON.stringify(Array.from(usersMap.values()), null, 2), 'utf8');
+    fs.writeFileSync(USERS_FILE, JSON.stringify(Array.from(usersMap.values()), null, 2), { encoding: 'utf8', mode: DATA_FILE_MODE });
   } catch {}
 }
 
 function saveSessions() {
   try {
-    fs.writeFileSync(SESSIONS_FILE, JSON.stringify(Array.from(sessionsMap.values()), null, 2), 'utf8');
+    fs.writeFileSync(SESSIONS_FILE, JSON.stringify(Array.from(sessionsMap.values()), null, 2), { encoding: 'utf8', mode: DATA_FILE_MODE });
   } catch {}
 }
 

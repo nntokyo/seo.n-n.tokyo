@@ -33,7 +33,7 @@
 |---|---|---|
 | **Payload URL** | `https://seo.n-n.tokyo/webhook` | 本番サーバー（Caddy）が受信し、ポート9104のWebhookサーバーへ中継します。 |
 | **Content type** | `application/json` | **必ず `application/json` を選択**してください（`x-www-form-urlencoded` だと署名検証に失敗します）。 |
-| **Secret** | `f9f7a5394be10808383112991bed9f6552b3a06c0467af55` | サーバー上の `.env` (`DEPLOY_WEBHOOK_SECRET`) と完全に一致する認証キーです。HMAC-SHA256署名の照合に使用されます。 |
+| **Secret** | 環境変数にある | 本番サーバーの `.env` の `DEPLOY_WEBHOOK_SECRET` と同じ値です。HMAC-SHA256 署名の照合に使います。値は文書や Issue に書かないでください。 |
 | **SSL verification** | `Enable SSL verification` | 有効のままでOKです（Let's Encrypt 有効な証明書を使用しています）。 |
 | **Which events would you like to trigger this webhook?** | `Just the push event` | **「Just the push event」**（デフォルト）を選択してください。 |
 | **Active** | `☑ Active` | チェックが入っている（有効）ことを確認します。 |
@@ -88,7 +88,7 @@ sequenceDiagram
 
 ### Q1. GitHub側で赤色のバツ（`✖`）が表示され、`401 Invalid HMAC signature` になる
 - **原因**: 入力した Secret が、本番サーバーの `.env` と一致していません。
-- **対処法**: GitHubのWebhook編集画面で、Secretに上記表の値を再入力して更新してください。
+- **対処法**: GitHubのWebhook編集画面で、Secret に本番サーバーの `.env` の `DEPLOY_WEBHOOK_SECRET` と同じ値を入れて更新してください。
 
 ### Q2. GitHub側で `502 Bad Gateway` またはタイムアウトになる
 - **原因**: サーバー上のWebhookプロセス（PM2: `seo-webhook`）が停止している可能性があります。
@@ -98,6 +98,10 @@ sequenceDiagram
   # seo-webhook が online になっているか確認
   pm2 logs seo-webhook --lines 50
   ```
+
+### Q2-2. Secret を替えたのに、古い値のまま動く
+- **原因**: pm2 が起動したときの値を持っていて、`.env` より優先されます。
+- **対処法**: 新しい値を環境変数に入れた状態で `pm2w restart seo-webhook --update-env` を実行し、`pm2 save` で起動リストも保存します。値をコマンドの引数に書かないでください。
 
 ### Q3. プッシュしたのに画面が変わらない
 - **原因**: `main` 以外のブランチへのプッシュは自動的に無視されます。

@@ -9,12 +9,14 @@ import {
   FullAuditResult,
 } from '@seo/shared';
 import { decryptSecret, encryptSecret } from './security.js';
+import { storedPath } from './stored-path.js';
+import { DATA_DIR_MODE, DATA_FILE_MODE } from './data-permissions.js';
 
 const projectsDataDir = path.resolve(process.cwd(), '.data', 'projects');
 const projectHistoryDir = path.resolve(process.cwd(), '.data', 'project-history');
 try {
-  fs.mkdirSync(projectsDataDir, { recursive: true });
-  fs.mkdirSync(projectHistoryDir, { recursive: true });
+  fs.mkdirSync(projectsDataDir, { recursive: true, mode: DATA_DIR_MODE });
+  fs.mkdirSync(projectHistoryDir, { recursive: true, mode: DATA_DIR_MODE });
 } catch {}
 
 const projectsStore = new Map<string, ProjectRecord>();
@@ -26,7 +28,7 @@ try {
     for (const f of files) {
       if (f.endsWith('.json')) {
         try {
-          const raw = fs.readFileSync(path.join(projectsDataDir, f), 'utf8');
+          const raw = fs.readFileSync(storedPath(projectsDataDir, f), 'utf8');
           const p: ProjectRecord = JSON.parse(raw);
           if (p.googleSettings) {
             p.googleSettings.googleApiKey = decryptSecret(p.googleSettings.googleApiKey);
@@ -49,7 +51,7 @@ function saveProjectToDisk(p: ProjectRecord) {
       if (persisted.googleSettings.geminiApiKey) persisted.googleSettings.geminiApiKey = encryptSecret(persisted.googleSettings.geminiApiKey);
       if (persisted.googleSettings.serviceAccountJson) persisted.googleSettings.serviceAccountJson = encryptSecret(persisted.googleSettings.serviceAccountJson);
     }
-    fs.writeFileSync(path.join(projectsDataDir, `${p.id}.json`), JSON.stringify(persisted), { encoding: 'utf8', mode: 0o600 });
+    fs.writeFileSync(storedPath(projectsDataDir, `${p.id}.json`), JSON.stringify(persisted), { encoding: 'utf8', mode: DATA_FILE_MODE });
   } catch (error) {
     console.error('プロジェクトの保存に失敗しました', error);
     throw error;
@@ -178,9 +180,9 @@ export function deleteProject(id: string, userId?: string): boolean {
 
   projectsStore.delete(id);
   try {
-    const projPath = path.join(projectsDataDir, `${id}.json`);
+    const projPath = storedPath(projectsDataDir, `${id}.json`);
     if (fs.existsSync(projPath)) fs.unlinkSync(projPath);
-    const histPath = path.join(projectHistoryDir, `${id}.json`);
+    const histPath = storedPath(projectHistoryDir, `${id}.json`);
     if (fs.existsSync(histPath)) fs.unlinkSync(histPath);
   } catch {}
   return true;
@@ -249,13 +251,13 @@ export function recordAuditToProject(projectId: string, audit: FullAuditResult):
 
   // 履歴ファイルに追記
   try {
-    const historyFile = path.join(projectHistoryDir, `${projectId}.json`);
+    const historyFile = storedPath(projectHistoryDir, `${projectId}.json`);
     let list: ProjectHistoryItem[] = [];
     if (fs.existsSync(historyFile)) {
       list = JSON.parse(fs.readFileSync(historyFile, 'utf8'));
     }
     list.unshift(historyItem);
-    fs.writeFileSync(historyFile, JSON.stringify(list.slice(0, 100)), 'utf8');
+    fs.writeFileSync(historyFile, JSON.stringify(list.slice(0, 100)), { encoding: 'utf8', mode: DATA_FILE_MODE });
   } catch {}
 }
 
@@ -278,7 +280,7 @@ export function findAuditOwnerUserId(auditId: string): string | undefined {
 
 export function getProjectHistory(projectId: string): ProjectHistoryItem[] {
   try {
-    const historyFile = path.join(projectHistoryDir, `${projectId}.json`);
+    const historyFile = storedPath(projectHistoryDir, `${projectId}.json`);
     if (fs.existsSync(historyFile)) {
       return JSON.parse(fs.readFileSync(historyFile, 'utf8'));
     }

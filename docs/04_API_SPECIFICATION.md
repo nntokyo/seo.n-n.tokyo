@@ -68,7 +68,7 @@ flowchart LR
 | `GET` | `/api/v1/integrations/google/auth-url` | Google OAuth2 認証開始URL取得（ブラウザ別セッション開始） | 不要 |
 | `GET` | `/api/v1/integrations/google/callback` | OAuth2 コールバック処理 & 暗号化セッショントークン発行 | 不要 |
 | `GET` | `/api/v1/integrations/google/session` | 現在のブラウザのGoogle連携ステータス照会 | セッションID |
-| `POST` | `/api/v1/integrations/google/disconnect`| 現在のブラウザのGoogle連携解除 & トークン完全破棄 | セッションID |
+| `POST` | `/api/v1/integrations/google/disconnect`| Google連携の解除。サーバーの認証情報を消し、Google に許可の取り消しを頼む（同じ Google アカウントの、ほかのブラウザの連携も解除される）。応答の `revoked` は、取り消しを頼めたか | セッションID |
 | `POST` | `/api/v1/google/hub-data` | **PSI・CrUX・GSC・GA4・Gemini 統合データ & GSC SEO機会一括照会** | 任意 (未連携時は未取得表示) |
 | `POST` | `/api/v1/integrations/google/service-account` | サービスアカウントJSONキーの登録 | 必須 |
 | `POST` | `/api/v1/google/inspect` | **GSC URL Inspection API 即時照会** | セッションID |

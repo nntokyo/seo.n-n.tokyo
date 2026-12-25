@@ -87,6 +87,12 @@ test('legacy results without stored owner fall back to the project history owner
   assert.equal(store.readForUser(ownedLegacy, 'user_other'), null);
   assert.equal(store.readForUser(ownedLegacy, undefined), null);
   assert.ok(store.readForUser(anonymousLegacy, undefined));
+
+  // プロジェクトを消して所有者を引けなくなっても、再起動のあとに公開されない
+  const restarted = createAuditStore({ dir, findLegacyOwner: () => undefined });
+  assert.ok(restarted.readForUser(ownedLegacy, 'user_owner'));
+  assert.equal(restarted.readForUser(ownedLegacy, undefined), null);
+  assert.ok(restarted.readForUser(anonymousLegacy, undefined));
 });
 
 test('a result evicted from memory is still checked against its owner on disk', () => {
@@ -148,4 +154,18 @@ test('saving under an ID that differs only in letter case never overwrites anoth
     store.save(sampleAudit(variant), 'user_other');
   }
   assert.equal(JSON.parse(fs.readFileSync(path.join(dir, `${legacy}.json`), 'utf8')).id, legacy);
+});
+
+test('旧データに所有者を書き足すと決めた権限になり、途中で残った一時ファイルは起動時に消える', () => {
+  const dir = tempDir();
+  const legacy = 'audit_mtzidvh1_sa4l5';
+  const file = path.join(dir, `${legacy}.json`);
+  const leftover = `${file}.123.tmp`;
+  fs.writeFileSync(file, JSON.stringify(sampleAudit(legacy)));
+  fs.chmodSync(file, 0o640);
+  fs.writeFileSync(leftover, '{"id":');
+  createAuditStore({ dir, findLegacyOwner: () => 'user_owner' });
+  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8'))._ownerId, 'user_owner');
+  assert.equal(fs.statSync(file).mode & 0o777, 0o660);
+  assert.deepEqual(fs.readdirSync(dir), [`${legacy}.json`]);
 });

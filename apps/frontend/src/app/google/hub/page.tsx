@@ -3,6 +3,7 @@
 import React, { useState, useEffect, Suspense } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
+import { GOOGLE_DISCONNECT_CONFIRM, GOOGLE_REVOKE_NOTICE } from '../revoke-notice';
 import {
   Globe,
   ArrowLeft,
@@ -53,6 +54,7 @@ function GoogleHubContent() {
   const [isAuthenticating, setIsAuthenticating] = useState(false);
   const [isDisconnecting, setIsDisconnecting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'all' | 'psi' | 'gsc' | 'ga4' | 'gemini'>('all');
   const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
 
@@ -103,10 +105,11 @@ function GoogleHubContent() {
 
   // Google連携解除
   const handleDisconnect = async () => {
-    if (!confirm('このブラウザに保存されたGoogle連携情報・トークンを完全に削除しますか？')) return;
+    if (!confirm(GOOGLE_DISCONNECT_CONFIRM)) return;
     // 解除が終わる前に取得を始めると、解除前のデータが画面に戻るため、その間は取得させない
     setIsDisconnecting(true);
     setErrorMsg(null);
+    setNotice(null);
     try {
       // 本文が無いので Content-Type は付けない（付けるとサーバーが空の JSON として 400 で断る）
       const res = await fetch('/api/v1/integrations/google/disconnect', {
@@ -117,6 +120,8 @@ function GoogleHubContent() {
       setSessionStatus({ isConnected: false });
       // 連携中に取得したデータを消す。公開データの再取得は、利用者の操作で始める
       setHubData(null);
+      const { revoked } = await res.json().catch(() => ({ revoked: false }));
+      if (!revoked) setNotice(GOOGLE_REVOKE_NOTICE);
     } catch {
       setErrorMsg('Google連携の解除を確認できませんでした。時間をおいてもう一度お試しください。');
     } finally {
@@ -128,6 +133,7 @@ function GoogleHubContent() {
   const fetchHubData = async (urlToFetch: string) => {
     setIsLoading(true);
     setErrorMsg(null);
+    setNotice(null);
 
     let norm = urlToFetch.trim();
     if (!norm.startsWith('http://') && !norm.startsWith('https://')) {
@@ -215,7 +221,7 @@ function GoogleHubContent() {
                   onClick={handleDisconnect}
                   disabled={isLoading || isDisconnecting}
                   className="disabled:opacity-50 px-3 py-1.5 rounded-lg bg-red-500/10 hover:bg-red-500/20 border border-red-500/20 text-xs font-mono text-red-400 flex items-center gap-1.5 transition-colors"
-                  title="このブラウザの連携情報を解除"
+                  title="Google連携を解除（ほかのブラウザも含む）"
                 >
                   <LogOut className="w-3.5 h-3.5" />
                   <span className="hidden sm:inline">連携解除</span>
@@ -296,6 +302,12 @@ function GoogleHubContent() {
             </button>
           </form>
         </div>
+
+        {notice && (
+          <div role="status" className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-200">
+            {notice}
+          </div>
+        )}
 
         {errorMsg && (
           <div className="p-4 rounded-xl bg-red-950/40 border border-red-500/30 text-xs text-red-300 flex items-center gap-2">

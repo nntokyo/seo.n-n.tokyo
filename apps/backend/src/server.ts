@@ -1,5 +1,6 @@
 import Fastify from 'fastify';
 import cors from '@fastify/cors';
+import { alignDataPermissions } from './data-permissions.js';
 import { analyzeHtml } from './analyzer.js';
 import { checkSitemap } from './sitemap.js';
 import {
@@ -8,6 +9,8 @@ import {
   exchangeOAuthCode,
   getSessionStatus,
   deleteSession,
+  disconnectSession,
+  GOOGLE_SESSION_TTL_MS,
   getGoogleHubData,
   inspectUrlInGsc,
   publishUrlToIndexingApi,
@@ -110,6 +113,8 @@ async function main() {
 
   // 永続化ディレクトリ設定 (.data/audits)
   const baseDataDir = process.env.DATA_DIR || path.resolve(process.cwd(), '.data', 'audits');
+  alignDataPermissions(path.resolve(process.cwd(), '.data'));
+  alignDataPermissions(baseDataDir);
 
   // 診断結果の保存と所有者確認 (メモリは直近500件、ディスクに永続化)
   const auditStore = createAuditStore({
@@ -563,7 +568,7 @@ ${linksSection}
           .redirect('/login?google_login=success');
       }
       return reply
-        .header('Set-Cookie', `google_session_id=${encodeURIComponent(session.sessionId)}; Path=/; HttpOnly; SameSite=Lax${secureCookie}; Max-Age=${7 * 24 * 3600}`)
+        .header('Set-Cookie', `google_session_id=${encodeURIComponent(session.sessionId)}; Path=/; HttpOnly; SameSite=Lax${secureCookie}; Max-Age=${GOOGLE_SESSION_TTL_MS / 1000}`)
         .redirect('/google/hub?connected=1');
     } catch (err: any) {
       fastify.log.error(err);
@@ -581,13 +586,11 @@ ${linksSection}
   fastify.post('/api/v1/integrations/google/disconnect', async (request, reply) => {
     const sessionId = googleSessionId(request);
 
-    if (sessionId) {
-      deleteSession(sessionId);
-    }
+    const revoked = sessionId ? await disconnectSession(sessionId) : false;
 
     return reply
       .header('Set-Cookie', `google_session_id=; Path=/; HttpOnly; SameSite=Lax${secureCookie}; Max-Age=0`)
-      .send({ success: true, message: 'Google連携を解除しました' });
+      .send({ success: true, revoked, message: 'Google連携を解除しました' });
   });
 
   // 5. Google統合ハブデータ取得 (PSI + GSC + GA4 + Gemini)

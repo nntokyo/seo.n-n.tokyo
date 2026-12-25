@@ -14,6 +14,8 @@ import {
   GoogleHubDataResponse,
   WebRiskData,
 } from '@seo/shared';
+import { storedPath } from './stored-path.js';
+import { DATA_DIR_MODE, DATA_FILE_MODE } from './data-permissions.js';
 
 // ブラウザー分離セッション管理用ストア
 export interface GoogleSessionRecord {
@@ -29,33 +31,52 @@ export interface GoogleSessionRecord {
   googleId?: string;
 }
 
+// ブラウザーの Cookie と同じ期間だけ保持する。Cookie が切れると画面から解除できないので、認証情報もここで消す。
+export const GOOGLE_SESSION_TTL_MS = 7 * 24 * 3600 * 1000;
+
+export function isGoogleSessionExpired(rec: Pick<GoogleSessionRecord, 'connectedAt'>, now = Date.now()): boolean {
+  const connectedAt = Date.parse(rec.connectedAt);
+  return !Number.isFinite(connectedAt) || connectedAt + GOOGLE_SESSION_TTL_MS <= now;
+}
+
 const sessionStore = new Map<string, GoogleSessionRecord>();
 
 // セッション永続化ディレクトリ (.data/google-sessions)
 const sessionDir = path.resolve(process.cwd(), '.data', 'google-sessions');
+let unreadableSessions = 0;
+function removeSessionFile(name: string) {
+  try {
+    fs.rmSync(storedPath(sessionDir, name), { force: true });
+  } catch (error) {
+    console.error('Google 連携の認証情報を削除できませんでした', (error as NodeJS.ErrnoException).code);
+  }
+}
 try {
-  fs.mkdirSync(sessionDir, { recursive: true });
+  fs.mkdirSync(sessionDir, { recursive: true, mode: DATA_DIR_MODE });
   if (fs.existsSync(sessionDir)) {
     const files = fs.readdirSync(sessionDir);
     for (const f of files) {
       if (f.endsWith('.json')) {
         try {
-          const raw = fs.readFileSync(path.join(sessionDir, f), 'utf8');
+          const raw = fs.readFileSync(storedPath(sessionDir, f), 'utf8');
           const rec: GoogleSessionRecord = JSON.parse(decryptSecret(raw) || raw);
-          // 期限切れ7日以上でなければ復元
-          if (rec.expiresAt > Date.now() - 7 * 24 * 3600 * 1000) {
-            sessionStore.set(rec.sessionId, rec);
-          }
-        } catch {}
+          // 読めた記録のうち、期限の切れたものは消し、残りを復元する
+          if (isGoogleSessionExpired(rec)) removeSessionFile(f);
+          else sessionStore.set(rec.sessionId, rec);
+        } catch {
+          unreadableSessions++;
+        }
       }
     }
   }
 } catch {}
+// 鍵が違うだけの可能性があるので、読めない記録は消さずに件数だけを知らせる
+if (unreadableSessions > 0) console.error(`読み込めない Google 連携の記録が ${unreadableSessions} 件あります`);
 
 function saveSession(rec: GoogleSessionRecord) {
   sessionStore.set(rec.sessionId, rec);
   try {
-    fs.writeFileSync(path.join(sessionDir, `${rec.sessionId}.json`), encryptSecret(JSON.stringify(rec)), { encoding: 'utf8', mode: 0o600 });
+    fs.writeFileSync(storedPath(sessionDir, `${rec.sessionId}.json`), encryptSecret(JSON.stringify(rec)), { encoding: 'utf8', mode: DATA_FILE_MODE });
   } catch (error) {
     sessionStore.delete(rec.sessionId);
     throw error;
@@ -71,16 +92,50 @@ const SESSION_ID_PATTERN = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 export function deleteSession(sessionId: string) {
   if (!SESSION_ID_PATTERN.test(sessionId)) return;
   sessionStore.delete(sessionId);
+  removeSessionFile(`${sessionId}.json`);
+}
+
+export function deleteExpiredSessions(now = Date.now()) {
+  for (const rec of [...sessionStore.values()]) {
+    if (isGoogleSessionExpired(rec, now)) deleteSession(rec.sessionId);
+  }
+}
+
+// 使われなくなった連携の認証情報も、期限から 1 時間以内に消す
+setInterval(deleteExpiredSessions, 3600 * 1000).unref();
+
+/** 連携を解除する。サーバーの認証情報を必ず消し、Google にも許可の取り消しを頼む。頼めたかを返す */
+export async function disconnectSession(sessionId: string): Promise<boolean> {
+  const rec = getSession(sessionId);
+  deleteSession(sessionId);
+  if (!rec) return false;
+  // Google の取り消しは、このアプリへの許可の全体に効く。画面の案内のとおり、応答に関わらず、同じアカウントの連携を全部消す
+  if (rec.googleId) {
+    for (const other of [...sessionStore.values()]) {
+      if (other.googleId === rec.googleId) deleteSession(other.sessionId);
+    }
+  }
   try {
-    const p = path.join(sessionDir, `${sessionId}.json`);
-    if (fs.existsSync(p)) fs.unlinkSync(p);
-  } catch {}
+    const res = await fetch('https://oauth2.googleapis.com/revoke', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ token: rec.refreshToken || rec.accessToken }),
+      signal: AbortSignal.timeout(5000),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
 }
 
 export function getSession(sessionId?: string): GoogleSessionRecord | null {
   if (!sessionId) return null;
   const rec = sessionStore.get(sessionId);
   if (!rec) return null;
+  if (isGoogleSessionExpired(rec)) {
+    deleteSession(sessionId);
+    return null;
+  }
   return rec;
 }
 
@@ -213,7 +268,7 @@ export async function exchangeOAuthCode(code: string, redirectUri: string): Prom
 }
 
 // トークン自動リフレッシュ
-async function getFreshAccessToken(session: GoogleSessionRecord): Promise<string> {
+export async function getFreshAccessToken(session: GoogleSessionRecord): Promise<string> {
   if (session.expiresAt > Date.now() + 60 * 1000) {
     return session.accessToken;
   }
@@ -242,7 +297,8 @@ async function getFreshAccessToken(session: GoogleSessionRecord): Promise<string
       const data = await res.json();
       session.accessToken = data.access_token;
       session.expiresAt = Date.now() + (data.expires_in || 3600) * 1000;
-      saveSession(session);
+      // 待っている間に解除・期限切れになった連携は、書き戻さない
+      if (sessionStore.get(session.sessionId) === session) saveSession(session);
       return session.accessToken;
     }
   } catch {}
@@ -262,7 +318,7 @@ const psiCacheDir = path.resolve(process.cwd(), '.data', 'google-cache');
 
 function psiCachePath(targetUrl: string): string {
   const key = crypto.createHash('sha256').update(targetUrl).digest('hex');
-  return path.join(psiCacheDir, `psi-${key}.json`);
+  return storedPath(psiCacheDir, `psi-${key}.json`);
 }
 
 function readPsiCache(targetUrl: string): PsiCacheEntry | null {
@@ -281,10 +337,10 @@ function readPsiCache(targetUrl: string): PsiCacheEntry | null {
 function writePsiCache(targetUrl: string, entry: PsiCacheEntry): void {
   psiMemoryCache.set(targetUrl, entry);
   try {
-    fs.mkdirSync(psiCacheDir, { recursive: true });
+    fs.mkdirSync(psiCacheDir, { recursive: true, mode: DATA_DIR_MODE });
     const destination = psiCachePath(targetUrl);
     const temporary = `${destination}.${process.pid}.tmp`;
-    fs.writeFileSync(temporary, JSON.stringify(entry), { encoding: 'utf8', mode: 0o600 });
+    fs.writeFileSync(temporary, JSON.stringify(entry), { encoding: 'utf8', mode: DATA_FILE_MODE });
     fs.renameSync(temporary, destination);
   } catch {}
 }
