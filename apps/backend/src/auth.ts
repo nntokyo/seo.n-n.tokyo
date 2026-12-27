@@ -591,7 +591,7 @@ export function verifyEmailCode(userId: string, code: string): AuthUser {
 }
 
 // 10. 認証コード再送信
-export function resendVerificationCode(userId: string): { verificationCode: string } {
+export function assertResendAllowed(userId: string): StoredUser {
   const user = usersMap.get(userId);
   if (!user) {
     throw new Error('ユーザーが見つかりません');
@@ -605,11 +605,15 @@ export function resendVerificationCode(userId: string): { verificationCode: stri
     throw new Error('メールアドレスが登録されていません。新しいメールアドレスを登録してください');
   }
 
-  const now = Date.now();
-  if (user.verificationLastSentAt && now - user.verificationLastSentAt < VERIFICATION_RESEND_COOLDOWN_MS) {
+  if (user.verificationLastSentAt && Date.now() - user.verificationLastSentAt < VERIFICATION_RESEND_COOLDOWN_MS) {
     throw new Error('認証コードは1分後に再送信できます');
   }
+  return user;
+}
 
+export function resendVerificationCode(userId: string): { verificationCode: string } {
+  const user = assertResendAllowed(userId);
+  const now = Date.now();
   const code = generateVerificationCode();
   user.verificationCode = code;
   user.verificationExpires = now + 24 * 3600 * 1000;
@@ -620,6 +624,12 @@ export function resendVerificationCode(userId: string): { verificationCode: stri
   saveUsers();
 
   return { verificationCode: code };
+}
+
+/** 確認を済ませた会員のメールアドレス。済んでいなければ undefined */
+export function verifiedEmailOf(userId: string): string | undefined {
+  const user = usersMap.get(userId);
+  return user?.emailVerified && user.email ? user.email : undefined;
 }
 
 // 11. 全ユーザー一覧 (ADMIN専用)

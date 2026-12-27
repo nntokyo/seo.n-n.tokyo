@@ -65,11 +65,15 @@ export function listTeamMembers(ownerId: string, owner?: { name: string; email: 
   return [{ id: ownerId, name: owner.name, email: owner.email, role: 'admin', status: 'active', createdAt: new Date().toISOString() }];
 }
 
-export function addTeamMember(ownerId: string, name: string, email: string, role: TeamMember['role'], owner?: { name: string; email: string }): TeamMember {
+export function assertCanAddMember(ownerId: string, name: string, email: string, owner?: { name: string; email: string }): void {
   assertSingleEmail(email);
   assertNameLength(name);
+  if (listTeamMembers(ownerId, owner).some((member) => member.email.toLowerCase() === email.toLowerCase())) throw new Error('このメールアドレスは既に追加されています');
+}
+
+export function addTeamMember(ownerId: string, name: string, email: string, role: TeamMember['role'], owner?: { name: string; email: string }): TeamMember {
+  assertCanAddMember(ownerId, name, email, owner);
   const members = listTeamMembers(ownerId, owner);
-  if (members.some((member) => member.email.toLowerCase() === email.toLowerCase())) throw new Error('このメールアドレスは既に追加されています');
   const member: TeamMember = { id: `usr_${crypto.randomBytes(8).toString('hex')}`, name, email: email.toLowerCase(), role, status: 'invited', createdAt: new Date().toISOString() };
   writeJson(fileFor(ownerId, 'team'), [...members, member]);
   return member;

@@ -1,6 +1,6 @@
 import nodemailer from 'nodemailer';
 import fs from 'node:fs';
-import { MAX_NAME_LENGTH, escapeHtml, toSingleEmail, toSingleLine } from './mail-values.js';
+import { escapeHtml, toMailName, toSingleEmail, toSingleLine } from './mail-values.js';
 
 const MAX_PROJECT_NAME_LENGTH = 100;
 
@@ -43,14 +43,14 @@ export async function sendVerificationEmail(email: string, code: string): Promis
 
 export async function sendTeamInvitationEmail(email: string, inviterName: string): Promise<void> {
   const from = process.env.EMAIL_FROM || process.env.SMTP_USER || 'SEO Analyzer <no-reply@seo.n-n.tokyo>';
-  const inviter = toSingleLine(inviterName, MAX_NAME_LENGTH);
+  const inviter = toMailName(inviterName);
   const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://seo.n-n.tokyo';
   await transport().sendMail({
     from,
     to: singleRecipient(email),
     subject: 'SEO Analyzer チームへの招待',
-    text: `${inviter} さんからSEO Analyzerのチームへ招待されました。\n${appUrl}/login からログインまたは登録してください。`,
-    html: `<p>${escapeHtml(inviter)} さんからSEO Analyzerのチームへ招待されました。</p><p><a href="${escapeHtml(appUrl)}/login">SEO Analyzerを開く</a></p>`,
+    text: `${inviter}からSEO Analyzerのチームへ招待されました。\n${appUrl}/login からログインまたは登録してください。`,
+    html: `<p>${escapeHtml(inviter)}からSEO Analyzerのチームへ招待されました。</p><p><a href="${escapeHtml(appUrl)}/login">SEO Analyzerを開く</a></p>`,
   });
 }
 
