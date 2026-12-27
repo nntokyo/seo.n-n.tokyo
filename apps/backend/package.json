@@ -15,7 +15,7 @@
     "@prisma/client": "7.10.0",
     "@seo/shared": "workspace:*",
     "cheerio": "1.2.0",
-    "fastify": "^5.12.5",
+    "fastify": "^5.12.10",
     "nodemailer": "10.2.1",
     "pdfkit": "0.20.2"
   },
