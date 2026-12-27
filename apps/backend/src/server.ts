@@ -103,6 +103,10 @@ async function main() {
   const fastify = Fastify({
     // 前段の Caddy が付けた接続元だけを信じる
     trustProxy: '127.0.0.1',
+    // 要求を受け取り終えるまでの上限（ミリ秒）。受け取った後の診断や進み具合の配信の時間は数えない。
+    // headersTimeout（既定 60 秒）も同じ値にそろえる。Node の確認は 30 秒ごとなので、実際の上限は 30〜60 秒
+    requestTimeout: 30_000,
+    http: { headersTimeout: 30_000 },
     // 検索文字列には Google の認可コードや診断した URL が入るので、ログに残さない
     logger: { serializers: { req: (req: any) => ({ method: req.method, url: String(req.url).split('?')[0], host: req.host, remoteAddress: req.ip }) } },
   });
