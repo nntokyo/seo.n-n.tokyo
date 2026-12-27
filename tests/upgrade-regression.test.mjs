@@ -36,3 +36,10 @@ test('backend parses bearer tokens before session verification', () => {
   assert.match(server, /tokenFromAuthorizationHeader\(request\.headers\.authorization\)/);
   assert.match(auth, /\^Bearer\\s\+\(\.\+\)\$\/i/);
 });
+
+test('backend sets both request receive limits', () => {
+  const server = read('apps/backend/src/server.ts');
+
+  assert.match(server, /requestTimeout: 30_000/);
+  assert.match(server, /http: \{ headersTimeout: 30_000 \}/);
+});
