@@ -41,11 +41,8 @@ export default function AdminPage() {
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
 
   const fetchAdminData = async () => {
-    const token = localStorage.getItem('seo_auth_token');
-    if (!token) {
-      router.push('/login');
-      return;
-    }
+    // Google だけでログインした人には、この値が無い。サーバーは Cookie でも本人を確かめる
+    const token = localStorage.getItem('seo_auth_token') || '';
 
     try {
       // ユーザーロール照会

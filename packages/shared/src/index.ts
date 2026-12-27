@@ -760,6 +760,8 @@ export interface AuthUser {
   avatarUrl?: string;
   emailVerified: boolean;
   createdAt: string;
+  /** 確認コードの入力を待っている、変更先のメールアドレス（本人の照会だけに入る） */
+  pendingEmail?: string;
 }
 
 export interface AuthTokenResponse {

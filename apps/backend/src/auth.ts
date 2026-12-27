@@ -15,11 +15,13 @@ try {
 const USERS_FILE = path.join(authDataDir, 'users.json');
 const SESSIONS_FILE = path.join(authDataDir, 'sessions.json');
 
-interface StoredUser extends AuthUser {
+interface StoredUser extends Omit<AuthUser, 'pendingEmail'> {
   passwordSalt?: string;
   passwordHash?: string;
   passwordAlgorithm?: 'scrypt-v1';
   googleId?: string;
+  /** 確認待ちの変更先と、そこへ送ったコード。下の verification* は email のためのもので、混ぜない */
+  pendingChange?: { email: string; code: string; expires: number; attempts: number };
   verificationCode?: string;
   verificationExpires?: number;
   verificationAttempts?: number;
@@ -47,6 +49,25 @@ const VERIFICATION_FAILURE_WINDOW_MS = 24 * 3600 * 1000;
 const MAX_VERIFICATION_FAILURES_PER_EMAIL = 20;
 const VERIFICATION_RESEND_COOLDOWN_MS = 60 * 1000;
 const SCRYPT_KEY_LENGTH = 64;
+// 知らないアドレスで試され続けても、記録がメモリを使い切らないようにする
+const MAX_FAILURE_RECORDS = 10_000;
+const MAX_EMAIL_LENGTH = 254;
+
+/**
+ * 期限の切れた記録と、上限からあふれる古い記録を捨てる。記録は、数え始めた順に並んでいること。
+ * 登録のあるアドレスの記録は、期限まで残す（会員の数より増えない）
+ */
+function makeRoom<T>(records: Map<string, T>, isExpired: (record: T) => boolean) {
+  let members: Set<string> | undefined;
+  for (const [key, record] of records) {
+    if (!isExpired(record)) {
+      if (records.size < MAX_FAILURE_RECORDS) break;
+      members ??= new Set([...usersMap.values()].map((u) => u.email.toLowerCase()));
+      if (members.has(key)) continue;
+    }
+    records.delete(key);
+  }
+}
 
 function loadAuthData() {
   // 読めない一覧のまま動くと、次の保存で全員の登録を上書きしてしまう。起動を止めて気づけるようにする
@@ -151,9 +172,14 @@ function assertVerificationAllowed(email: string) {
 }
 
 function recordVerificationFailure(email: string) {
-  const state = verificationFailures.get(email) ?? { count: 0, startedAt: Date.now() };
-  state.count += 1;
-  verificationFailures.set(email, state);
+  const state = verificationFailures.get(email);
+  if (state) {
+    state.count += 1;
+    return;
+  }
+  const now = Date.now();
+  makeRoom(verificationFailures, (old) => now - old.startedAt > VERIFICATION_FAILURE_WINDOW_MS);
+  verificationFailures.set(email, { count: 1, startedAt: now });
 }
 
 function assertLoginAllowed(email: string) {
@@ -171,13 +197,42 @@ function assertLoginAllowed(email: string) {
 function recordLoginFailure(email: string) {
   const now = Date.now();
   const current = loginAttempts.get(email);
-  const state: { failures: number; windowStartedAt: number; blockedUntil?: number } =
-    !current || now - current.windowStartedAt > LOGIN_WINDOW_MS
-      ? { failures: 0, windowStartedAt: now }
-      : current;
-  state.failures += 1;
-  if (state.failures >= MAX_LOGIN_FAILURES) state.blockedUntil = now + LOGIN_BLOCK_MS;
-  loginAttempts.set(email, state);
+  if (current && now - current.windowStartedAt <= LOGIN_WINDOW_MS) {
+    current.failures += 1;
+    if (current.failures >= MAX_LOGIN_FAILURES) current.blockedUntil = now + LOGIN_BLOCK_MS;
+    return;
+  }
+  // 入れ直して、数え始めた順に並べる
+  loginAttempts.delete(email);
+  makeRoom(loginAttempts, (old) => now - old.windowStartedAt > LOGIN_WINDOW_MS && (old.blockedUntil ?? 0) <= now);
+  loginAttempts.set(email, { failures: 1, windowStartedAt: now });
+}
+
+function clearVerification(user: StoredUser) {
+  user.verificationCode = undefined;
+  user.verificationExpires = undefined;
+  user.verificationAttempts = 0;
+}
+
+/** 新しいコードを 1 つだけ有効にする。changeTo は変更先のアドレス。無ければ、いまの email のためのコード */
+function setVerificationCode(user: StoredUser, changeTo: string | undefined, code: string) {
+  const now = Date.now();
+  const expires = now + 24 * 3600 * 1000;
+  clearVerification(user);
+  user.pendingChange = changeTo ? { email: changeTo, code, expires, attempts: 0 } : undefined;
+  if (!changeTo) {
+    user.verificationCode = code;
+    user.verificationExpires = expires;
+  }
+  user.verificationLastSentAt = now;
+}
+
+function assertEmailUnused(email: string, userId: string) {
+  for (const [id, u] of usersMap.entries()) {
+    if (id !== userId && u.email.toLowerCase() === email) {
+      throw new Error('このメールアドレスは既に使用されています');
+    }
+  }
 }
 
 function clearLoginFailures(email: string) {
@@ -234,6 +289,7 @@ export function registerWithPassword(req: RegisterRequest): AuthTokenResponse & 
   if (req.password.length < 10) {
     throw new Error('パスワードは10文字以上で指定してください');
   }
+  assertVerificationAllowed(email);
   const requestedName = req.name?.trim();
   if (requestedName) assertNameLength(requestedName);
 
@@ -282,6 +338,8 @@ export function loginWithPassword(req: LoginRequest): AuthTokenResponse {
   if (!email || !req.password) {
     throw new Error('メールアドレスとパスワードを入力してください');
   }
+  // 長すぎる値は登録できない。記録にも残さない
+  if (email.length > MAX_EMAIL_LENGTH) throw new Error('メールアドレスまたはパスワードが正しくありません');
   assertLoginAllowed(email);
 
   let found: StoredUser | null = null;
@@ -324,8 +382,7 @@ export function loginOrCreateWithGoogle(googleUser: {
       // 未確認のアドレスは、本人でない人が先に使った可能性がある。その登録を引き継ぐと、先の人のログイン・
       // API キー・プロジェクトを共有してしまう。アドレスだけを外し、本人には新しい登録を作る
       found.email = '';
-      found.verificationCode = undefined;
-      found.verificationExpires = undefined;
+      clearVerification(found);
       found = undefined;
     } else if (found?.googleId) {
       throw new Error('このメールアドレスは、別の Google アカウントとつながっています');
@@ -337,8 +394,7 @@ export function loginOrCreateWithGoogle(googleUser: {
     // Google が確認したのは Google 側のアドレスだけ。画面で変えたアドレスは、コードで確認するまで未確認のままにする
     if (found.email.toLowerCase() === email) {
       found.emailVerified = true;
-      found.verificationCode = undefined;
-      found.verificationExpires = undefined;
+      clearVerification(found);
     }
     if (googleUser.picture) found.avatarUrl = googleUser.picture;
     if (googleUser.name && !found.name) found.name = googleUser.name;
@@ -393,6 +449,7 @@ export function verifySessionToken(token?: string): AuthUser | null {
     avatarUrl: user.avatarUrl,
     emailVerified: Boolean(user.emailVerified),
     createdAt: user.createdAt,
+    pendingEmail: user.pendingChange?.email,
   };
 }
 
@@ -412,14 +469,21 @@ export function rollbackRegistration(userId: string, token: string): void {
   saveSessions();
 }
 
-export function restoreUserEmail(userId: string, email: string, wasVerified: boolean): void {
+/** 確認のメールを送れなかったときに、そのコードでの変更を取り消す。あとから別の変更を始めていれば、何もしない */
+export function cancelEmailChange(userId: string, code: string): void {
   const user = usersMap.get(userId);
   if (!user) return;
-  user.email = email;
-  user.emailVerified = wasVerified;
-  user.verificationCode = undefined;
-  user.verificationExpires = undefined;
-  user.verificationAttempts = 0;
+  if (user.pendingChange?.code === code) user.pendingChange = undefined;
+  else if (user.verificationCode === code) clearVerification(user);
+  else return;
+  saveUsers();
+}
+
+/** 本人が、確認待ちの変更をやめる。元のアドレスと確認の状態は変わらない */
+export function withdrawEmailChange(userId: string): void {
+  const user = usersMap.get(userId);
+  if (!user?.pendingChange) return;
+  user.pendingChange = undefined;
   saveUsers();
 }
 
@@ -448,6 +512,7 @@ export function updateUserProfile(userId: string, updates: { name?: string }): A
     avatarUrl: user.avatarUrl,
     emailVerified: Boolean(user.emailVerified),
     createdAt: user.createdAt,
+    pendingEmail: user.pendingChange?.email,
   };
 }
 
@@ -486,8 +551,8 @@ export function changeUserPassword(userId: string, currentPass: string, newPass:
   return true;
 }
 
-// 8. メールアドレス変更申請 (新コード発行 & 未認証化)
-export function changeUserEmail(userId: string, newEmail: string): { user: AuthUser; verificationCode: string } {
+// 8. メールアドレス変更申請 (新コード発行。確認が済むまで、元のアドレスと確認済みの状態を残す)
+export function changeUserEmail(userId: string, newEmail: string): { email: string; verificationCode: string } {
   const normEmail = newEmail.trim().toLowerCase();
   assertSingleEmail(normEmail);
 
@@ -495,40 +560,16 @@ export function changeUserEmail(userId: string, newEmail: string): { user: AuthU
   if (!user) {
     throw new Error('ユーザーが見つかりません');
   }
-
-  // 他ユーザーとの重複チェック
-  for (const [id, u] of usersMap.entries()) {
-    if (id !== userId && u.email.toLowerCase() === normEmail) {
-      throw new Error('このメールアドレスは既に使用されています');
-    }
-  }
+  const isCurrent = user.email.toLowerCase() === normEmail;
+  if (isCurrent && user.emailVerified) throw new Error('現在のメールアドレスと同じです');
+  assertEmailUnused(normEmail, userId);
+  assertVerificationAllowed(normEmail);
 
   const code = generateVerificationCode();
-  const expires = Date.now() + 24 * 3600 * 1000;
-
-  user.email = normEmail;
-  user.emailVerified = false; // 未認証へ戻す
-  user.verificationCode = code;
-  user.verificationExpires = expires;
-  user.verificationAttempts = 0;
-  user.verificationLastSentAt = Date.now();
-
-  usersMap.set(userId, user);
+  setVerificationCode(user, isCurrent ? undefined : normEmail, code);
   saveUsers();
 
-  return {
-    user: {
-      id: user.id,
-      email: user.email,
-      name: user.name,
-      provider: user.provider,
-      role: user.role,
-      avatarUrl: user.avatarUrl,
-      emailVerified: false,
-      createdAt: user.createdAt,
-    },
-    verificationCode: code,
-  };
+  return { email: normEmail, verificationCode: code };
 }
 
 // 9. メール認証コードの検証
@@ -538,7 +579,7 @@ export function verifyEmailCode(userId: string, code: string): AuthUser {
     throw new Error('ユーザーが見つかりません');
   }
 
-  if (user.emailVerified) {
+  if (user.emailVerified && !user.pendingChange) {
     return {
       id: user.id,
       email: user.email,
@@ -551,28 +592,36 @@ export function verifyEmailCode(userId: string, code: string): AuthUser {
     };
   }
 
-  assertVerificationAllowed(user.email);
-  if (user.verificationExpires && user.verificationExpires < Date.now()) {
+  const change = user.pendingChange;
+  const target = change?.email ?? user.email;
+  const expected = change?.code ?? user.verificationCode;
+  const expires = change?.expires ?? user.verificationExpires;
+  assertVerificationAllowed(target);
+  if (expires && expires < Date.now()) {
     throw new Error('認証コードの有効期限が切れています。再送信してください');
   }
 
-  if ((user.verificationAttempts || 0) >= MAX_VERIFICATION_ATTEMPTS) {
+  if ((change ? change.attempts : user.verificationAttempts || 0) >= MAX_VERIFICATION_ATTEMPTS) {
     throw new Error('認証コードの試行回数が上限に達しました。コードを再送信してください');
   }
 
-  if (!user.verificationCode || !safeHashEqual(
-    Buffer.from(user.verificationCode).toString('hex'),
+  if (!expected || !safeHashEqual(
+    Buffer.from(expected).toString('hex'),
     Buffer.from(code.trim()).toString('hex'),
   )) {
-    user.verificationAttempts = (user.verificationAttempts || 0) + 1;
-    recordVerificationFailure(user.email);
+    if (change) change.attempts += 1;
+    else user.verificationAttempts = (user.verificationAttempts || 0) + 1;
+    recordVerificationFailure(target);
     saveUsers();
     throw new Error('認証コードが一致しません');
   }
 
+  // コードを送ったあとに、ほかの人が同じアドレスで登録していることがある
+  assertEmailUnused(target, userId);
+  user.email = target;
   user.emailVerified = true;
-  user.verificationCode = undefined;
-  user.verificationExpires = undefined;
+  user.pendingChange = undefined;
+  clearVerification(user);
   promoteConfiguredAdmin(user);
 
   usersMap.set(userId, user);
@@ -597,13 +646,17 @@ export function assertResendAllowed(userId: string): StoredUser {
     throw new Error('ユーザーが見つかりません');
   }
 
-  if (user.emailVerified) {
+  if (user.emailVerified && !user.pendingChange) {
     throw new Error('このメールアドレスは既に認証済みです');
   }
 
-  if (!user.email) {
+  const target = user.pendingChange?.email ?? user.email;
+  if (!target) {
     throw new Error('メールアドレスが登録されていません。新しいメールアドレスを登録してください');
   }
+  // 確認できないアドレス（ほかの人が登録した、失敗の上限に達した）には、メールも送らない
+  assertEmailUnused(target, userId);
+  assertVerificationAllowed(target);
 
   if (user.verificationLastSentAt && Date.now() - user.verificationLastSentAt < VERIFICATION_RESEND_COOLDOWN_MS) {
     throw new Error('認証コードは1分後に再送信できます');
@@ -611,19 +664,15 @@ export function assertResendAllowed(userId: string): StoredUser {
   return user;
 }
 
-export function resendVerificationCode(userId: string): { verificationCode: string } {
+export function resendVerificationCode(userId: string): { email: string; verificationCode: string } {
   const user = assertResendAllowed(userId);
-  const now = Date.now();
   const code = generateVerificationCode();
-  user.verificationCode = code;
-  user.verificationExpires = now + 24 * 3600 * 1000;
-  user.verificationAttempts = 0;
-  user.verificationLastSentAt = now;
+  setVerificationCode(user, user.pendingChange?.email, code);
 
   usersMap.set(userId, user);
   saveUsers();
 
-  return { verificationCode: code };
+  return { email: user.pendingChange?.email ?? user.email, verificationCode: code };
 }
 
 /** 確認を済ませた会員のメールアドレス。済んでいなければ undefined */

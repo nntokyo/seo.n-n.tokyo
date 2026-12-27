@@ -101,24 +101,32 @@ flowchart LR
 | メソッド | パス | 説明 | 認証 |
 |---|---|---|---|
 | `POST` | `/api/v1/auth/register` | メール＋パスワードによる新規ユーザー登録（認証コード発行） | 不要 |
-| `POST` | `/api/v1/auth/login` | メール＋パスワードによるログイン認証 | 不要 |
+| `POST` | `/api/v1/auth/login` | メール＋パスワードによるログイン認証（1つの接続元から10分に30回まで。超えると429） | 不要 |
 | `GET` | `/api/v1/auth/google/url` | Googleログイン用OAuth認証URL発行 | 不要 |
 | `POST` | `/api/v1/auth/google/callback` | Googleログイン認証コード検証 & ログイン完了（自動認証済） | 不要 |
 | `GET` | `/api/v1/auth/me` | 現在のログインユーザー情報（認証状態・権限）取得 | 必須 (Bearer/Cookie) |
-| `PUT` | `/api/v1/auth/profile` | アカウントプロファイル（表示名）更新 | **必須 (Bearer)** |
-| `PUT` | `/api/v1/auth/email` | メールアドレス変更申請（認証コード再発行・未認証化） | **必須 (Bearer)** |
-| `POST` | `/api/v1/auth/verify-email` | 6桁の認証コード検証 & メール認証完了 | **必須 (Bearer)** |
-| `POST` | `/api/v1/auth/resend-verification` | 認証コードの再発行・再送信 | **必須 (Bearer)** |
-| `PUT` | `/api/v1/auth/password` | パスワード変更（旧パスワード照合 & 暗号化保存） | **必須 (Bearer)** |
+| `PUT` | `/api/v1/auth/profile` | アカウントプロファイル（表示名）更新 | **必須 (Bearer/Cookie)** |
+| `PUT` | `/api/v1/auth/email` | メールアドレス変更申請（新しいアドレスへ認証コードを送信。確認が済むまで元のアドレスと認証済みの状態を残す） | **必須 (Bearer/Cookie)** |
+| `DELETE` | `/api/v1/auth/email` | 確認待ちのメールアドレス変更をやめる（元のアドレスと認証状態はそのまま） | **必須 (Bearer/Cookie)** |
+| `POST` | `/api/v1/auth/verify-email` | 6桁の認証コード検証 & メール認証完了 | **必須 (Bearer/Cookie)** |
+| `POST` | `/api/v1/auth/resend-verification` | 認証コードの再発行・再送信（変更の確認待ちなら変更先へ。失敗の上限に達したアドレスには送らない） | **必須 (Bearer/Cookie)** |
+| `PUT` | `/api/v1/auth/password` | パスワード変更（旧パスワード照合 & 暗号化保存） | **必須 (Bearer/Cookie)** |
 | `POST` | `/api/v1/auth/logout` | セッショントークンの破棄・ログアウト | 必須 |
 
 ### ⑧ プラットフォーム管理者専用API (Platform Administration - SCR-30)
+
+管理者の決め方：
+- `.env` の `ADMIN_EMAILS`（カンマ区切り）に書いたアドレスの会員が、メールの確認かGoogleログインを済ませると`ADMIN`になる。登録の順番では決まらない。
+- 管理画面から、ほかの会員を`ADMIN`・`MEMBER`に変えられる。`ADMIN_EMAILS`のアドレスは、`MEMBER`に下げても次のログインで`ADMIN`に戻る。やめるときは、先に`ADMIN_EMAILS`から外す。
+- `ADMIN_EMAILS`から外しただけでは、すでに`ADMIN`になった会員の権限は下がらない。管理画面で`MEMBER`に下げる。
+- 値を変えたあとは、バックエンドを再起動する。`.env`の値は`ecosystem.config.cjs`に名前を書いたものだけがアプリに渡る（`ADMIN_EMAILS`は記載済み）。
+
 | メソッド | パス | 説明 | 認証 |
 |---|---|---|---|
-| `GET` | `/api/v1/admin/stats` | システム全体統計（ユーザー数、プロジェクト数、診断実行数、APIキー稼働状況） | **必須 (ADMIN Bearer)** |
-| `GET` | `/api/v1/admin/users` | 全登録ユーザー一覧取得（メール認証状態、プロバイダ、ロール等） | **必須 (ADMIN Bearer)** |
-| `PUT` | `/api/v1/admin/users/:id/role` | ユーザーのロール変更（ADMIN / MEMBER） | **必須 (ADMIN Bearer)** |
-| `GET` | `/api/v1/admin/projects` | システム内の全プロジェクト一覧監視 | **必須 (ADMIN Bearer)** |
+| `GET` | `/api/v1/admin/stats` | システム全体統計（ユーザー数、プロジェクト数、診断実行数、APIキー稼働状況） | **必須 (ADMIN Bearer/Cookie)** |
+| `GET` | `/api/v1/admin/users` | 全登録ユーザー一覧取得（メール認証状態、プロバイダ、ロール等） | **必須 (ADMIN Bearer/Cookie)** |
+| `PUT` | `/api/v1/admin/users/:id/role` | ユーザーのロール変更（ADMIN / MEMBER） | **必須 (ADMIN Bearer/Cookie)** |
+| `GET` | `/api/v1/admin/projects` | システム内の全プロジェクト一覧監視 | **必須 (ADMIN Bearer/Cookie)** |
 
 ### ⑨ インフラ・自動デプロイ (Webhook)
 | メソッド | パス | 説明 | 認証 |
