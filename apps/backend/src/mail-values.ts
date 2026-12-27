@@ -32,6 +32,14 @@ export function toSingleLine(value: string, maxLength: number): string {
   return chars.length > maxLength ? `${chars.slice(0, maxLength).join('')}…` : line;
 }
 
+const LINK_LIKE = /:\/\/|www\.|[.。](?![\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}])\p{L}{2,}|\d+\.\d+\.\d+\.\d+/iu;
+
+/** メールに出す会員の呼び名。リンクになり得る形なら、名前の代わりの言葉にする */
+export function toMailName(name: string): string {
+  const line = toSingleLine(name.replace(/\p{Default_Ignorable_Code_Point}/gu, ''), MAX_NAME_LENGTH);
+  return !line || LINK_LIKE.test(line.normalize('NFKC')) ? 'チームの方' : `${line} さん`;
+}
+
 const HTML_ENTITIES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 
 export function escapeHtml(value: string): string {

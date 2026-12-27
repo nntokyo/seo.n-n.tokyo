@@ -103,7 +103,7 @@ export default function TeamSettingsPage() {
           </div>
 
           <button
-            onClick={() => setShowInviteModal(true)}
+            onClick={() => { setMessage(null); setShowInviteModal(true); }}
             className="px-4 py-2 bg-cyan-500 hover:bg-cyan-400 text-black font-semibold text-xs rounded-xl shadow-lg shadow-cyan-500/20 flex items-center gap-2 transition-all cursor-pointer"
           >
             <UserPlus className="w-4 h-4" />
@@ -184,6 +184,7 @@ export default function TeamSettingsPage() {
             <div className="bg-slate-900 border border-white/10 rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl">
               <h3 className="text-base font-bold text-white">新しいメンバーを招待</h3>
               <form onSubmit={handleInvite} className="space-y-4">
+                {message?.type === 'error' && <p role="alert" className="text-xs text-rose-300">{message.text}</p>}
                 <div className="space-y-1">
                   <label className="block text-xs font-mono text-slate-400">お名前</label>
                   <input

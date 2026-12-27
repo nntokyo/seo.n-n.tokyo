@@ -48,6 +48,7 @@ import {
   saveAlertSettings,
   listTeamMembers,
   addTeamMember,
+  assertCanAddMember,
   removeTeamMember,
   listApiKeys,
   createApiKey,
@@ -66,6 +67,8 @@ import {
   changeUserEmail,
   verifyEmailCode,
   resendVerificationCode,
+  assertResendAllowed,
+  verifiedEmailOf,
   listAllUsers,
   updateUserRole,
   rollbackRegistration,
@@ -139,26 +142,30 @@ async function main() {
 
   // ログインしなくても使える、外部への取得を伴う機能の回数の上限（接続元ごと）
   const MINUTE = 60_000;
-  const limitBy = (...limits: RateLimit[]) => {
+  const limitWith = (limits: RateLimit[], toError: (message: string) => string, keyOf = (request: FastifyRequest) => clientKey(request.ip)) => {
     const limiters = limits.map((limit) => createRateLimiter(limit));
     return async (request: FastifyRequest, reply: FastifyReply) => {
-      const key = clientKey(request.ip);
+      const key = keyOf(request);
       for (const take of limiters) {
         const retryAfter = take(key);
         if (retryAfter > 0) {
           const wait = retryAfter < 60 ? `${retryAfter}秒` : retryAfter < 3600 ? `${Math.ceil(retryAfter / 60)}分` : `${Math.ceil(retryAfter / 3600)}時間`;
-          return reply
-            .header('Retry-After', String(retryAfter))
-            .status(429)
-            .send({ error: 'Too many requests', message: `回数の上限に達しました。${wait}後にもう一度実行してください。` });
+          const message = `回数の上限に達しました。${wait}後にもう一度実行してください。`;
+          return reply.header('Retry-After', String(retryAfter)).status(429).send({ error: toError(message), message });
         }
       }
     };
   };
+  const limitBy = (...limits: RateLimit[]) => limitWith(limits, () => 'Too many requests');
   const limitFetch = limitBy({ limit: 30, windowMs: MINUTE });
   const limitSecurityReview = limitBy({ limit: 10, windowMs: MINUTE });
   const limitCrawl = limitBy({ limit: 5, windowMs: 10 * MINUTE });
   const limitHub = limitBy({ limit: 10, windowMs: MINUTE });
+  // メールを送る入口の回数の上限（入口ごと）。画面は error の文をそのまま出す
+  const limitMail = () => limitWith([{ limit: 5, windowMs: 60 * MINUTE }, { limit: 20, windowMs: 24 * 60 * MINUTE }], (message) => message);
+  const limitMailByUser = () => limitWith([{ limit: 20, windowMs: 24 * 60 * MINUTE }], (message) => message, (request) => currentUser(request)?.id ?? clientKey(request.ip));
+  const limitInvite = [limitMail(), limitMailByUser()];
+  const limitResend = limitMail();
   // 共用の PageSpeed の鍵で Google を呼ぶ直前に数える。1 日の枠を 1 つの接続元にも、全体でも使い切らせない
   const takeSharedKeyByClient = createRateLimiter({ limit: 100, windowMs: 24 * 60 * MINUTE });
   const takeSharedKeyInTotal = createRateLimiter({ limit: 5_000, windowMs: 24 * 60 * MINUTE });
@@ -1076,8 +1083,14 @@ ${linksSection}
     const body = (request.body || {}) as { name?: string; email?: string; role?: any };
     const user = currentUser(request);
     if (!user) return reply.status(401).send({ error: 'ログインが必要です' });
+    if (!user.emailVerified) return reply.status(403).send({ error: 'メールアドレスの確認を済ませてから招待してください' });
     if (!body.name || !body.email) return reply.status(400).send({ error: 'name and email are required' });
     try {
+      assertCanAddMember(user.id, body.name, body.email, user);
+      for (const limit of limitInvite) {
+        await limit(request, reply);
+        if (reply.sent) return reply;
+      }
       const member = addTeamMember(user.id, body.name, body.email, body.role || 'viewer', user);
       try {
         await sendTeamInvitationEmail(member.email, user.name);
@@ -1131,7 +1144,7 @@ ${linksSection}
   // ==============================================================================
 
   // メール＋パスワード新規登録
-  fastify.post('/api/v1/auth/register', async (request, reply) => {
+  fastify.post('/api/v1/auth/register', { onRequest: limitMail() }, async (request, reply) => {
     const body = (request.body || {}) as { email?: string; password?: string; name?: string };
     if (!body.email || !body.password) {
       return reply.status(400).send({ error: 'メールアドレスとパスワードは必須です' });
@@ -1242,7 +1255,7 @@ ${linksSection}
   });
 
   // メールアドレス変更 (SCR-29)
-  fastify.put('/api/v1/auth/email', async (request, reply) => {
+  fastify.put('/api/v1/auth/email', { onRequest: [limitMail(), limitMailByUser()] }, async (request, reply) => {
     const user = currentUser(request);
     if (!user) {
       return reply.status(401).send({ error: 'ログインが必要です' });
@@ -1298,6 +1311,9 @@ ${linksSection}
     }
 
     try {
+      assertResendAllowed(user.id);
+      await limitResend(request, reply);
+      if (reply.sent) return reply;
       const result = resendVerificationCode(user.id);
       await sendVerificationEmail(user.email, result.verificationCode);
       return {
@@ -1431,7 +1447,13 @@ ${linksSection}
               });
             }
             if (settings.emailNotifications && settings.notificationEmail) {
-              await sendAlertEmail(settings.notificationEmail, project.name, result.overallScore, project.rootUrl);
+              // 送り先は、会員本人の確認済みのアドレスだけ
+              const ownEmail = verifiedEmailOf(ownerId);
+              if (ownEmail && ownEmail.toLowerCase() === settings.notificationEmail.toLowerCase()) {
+                await sendAlertEmail(ownEmail, project.name, result.overallScore, project.rootUrl);
+              } else {
+                fastify.log.info({ projectId: project.id }, 'Alert mail skipped');
+              }
             }
           } catch (error) {
             fastify.log.warn({ error, projectId: project.id }, 'Alert monitor check failed');

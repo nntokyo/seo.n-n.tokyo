@@ -94,7 +94,7 @@ flowchart LR
 | `POST` | `/api/v1/settings/api-keys` | 新規外部APIキーの発行 | 必須 (Bearer) |
 | `DELETE` | `/api/v1/settings/api-keys/:id` | 外部APIキーの無効化・削除 | 必須 (Bearer) |
 | `GET` | `/api/v1/team/members` | 組織内チームメンバー一覧取得 | 必須 (Bearer) |
-| `POST` | `/api/v1/team/members` | チームメンバー招待メール送信 | 必須 (Bearer) |
+| `POST` | `/api/v1/team/members` | チームメンバー招待メール送信（メールアドレスの確認が済んだ会員だけ） | 必須 (Bearer) |
 | `DELETE` | `/api/v1/team/members/:id` | チームメンバー除名 | 必須 (Bearer) |
 
 ### ⑦ ユーザー認証 & セッション (Authentication & Users)

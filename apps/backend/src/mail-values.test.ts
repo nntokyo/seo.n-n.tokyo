@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { MAX_NAME_LENGTH, escapeHtml, isSingleEmail, toSingleLine } from './mail-values.js';
+import { MAX_NAME_LENGTH, escapeHtml, isSingleEmail, toMailName, toSingleLine } from './mail-values.js';
 import { sendAlertEmail, sendTeamInvitationEmail, sendVerificationEmail } from './mailer.js';
 
 const NOT_SINGLE = [
@@ -97,6 +97,11 @@ test('名前・プロジェクト名・URL は、HTML では文字のまま出�
   assert.ok(!invitation.includes(`<p>${mark}`));
   assert.ok(alert.includes(`<strong>${escapeHtml(mark)}</strong>`));
   assert.ok(alert.includes('<p>https://example.com/?a=1&amp;b=&lt;i&gt;</p>'));
+});
+
+test('メールに出す名前は、リンクになり得る形なら別の言葉にする', () => {
+  for (const name of ['山田 太郎', 'J. Smith', 'J.R. Smith', 'Dr.花子', '営業部 No.3', "O'Brien"]) assert.equal(toMailName(name), `${name} さん`);
+  for (const name of ['https://example.com', 'www.example', 'example.com', 'example．com', 'example。com', 'example.\u200Bcom', 'example.\uFE0Fcom', 'пример.рф', '192.0.2.1/login', '  ']) assert.equal(toMailName(name), 'チームの方', name);
 });
 
 test('名前の改行を落とし、長さを抑える', async () => {
