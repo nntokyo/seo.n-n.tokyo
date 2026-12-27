@@ -1012,7 +1012,11 @@ ${linksSection}
     const user = currentUser(request);
     if (!user) return reply.status(401).send({ error: 'ログインが必要です' });
     const body = request.body || {};
-    return saveAlertSettings(user.id, body);
+    try {
+      return saveAlertSettings(user.id, body);
+    } catch (err: any) {
+      return reply.status(400).send({ error: err.message });
+    }
   });
 
   // SCR-22: アカウント設定のWebhookテスト送信

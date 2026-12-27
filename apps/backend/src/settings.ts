@@ -6,6 +6,7 @@ import { hashToken, safeEqual } from './security.js';
 import { storedPath } from './stored-path.js';
 import { DATA_DIR_MODE } from './data-permissions.js';
 import { writeDataFile } from './data-file.js';
+import { assertNameLength, assertSingleEmail } from './mail-values.js';
 
 const settingsDir = path.resolve(process.cwd(), '.data', 'settings');
 fs.mkdirSync(settingsDir, { recursive: true, mode: DATA_DIR_MODE });
@@ -39,7 +40,12 @@ export function getAlertSettings(ownerId: string): AlertSettings {
 }
 
 export function saveAlertSettings(ownerId: string, settings: Partial<AlertSettings>): AlertSettings {
-  const updated = { ...getAlertSettings(ownerId), ...settings };
+  const current = getAlertSettings(ownerId);
+  // 前に保存した値のままなら、ほかの設定（通知を切るなど）の保存を止めない。送る時にも宛先を確かめる
+  if (settings.notificationEmail && settings.notificationEmail !== current.notificationEmail) {
+    assertSingleEmail(settings.notificationEmail);
+  }
+  const updated = { ...current, ...settings };
   writeJson(fileFor(ownerId, 'alerts'), { ...updated, __ownerId: ownerId });
   return updated;
 }
@@ -60,6 +66,8 @@ export function listTeamMembers(ownerId: string, owner?: { name: string; email: 
 }
 
 export function addTeamMember(ownerId: string, name: string, email: string, role: TeamMember['role'], owner?: { name: string; email: string }): TeamMember {
+  assertSingleEmail(email);
+  assertNameLength(name);
   const members = listTeamMembers(ownerId, owner);
   if (members.some((member) => member.email.toLowerCase() === email.toLowerCase())) throw new Error('このメールアドレスは既に追加されています');
   const member: TeamMember = { id: `usr_${crypto.randomBytes(8).toString('hex')}`, name, email: email.toLowerCase(), role, status: 'invited', createdAt: new Date().toISOString() };

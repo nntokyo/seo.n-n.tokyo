@@ -5,6 +5,7 @@ import { AuthUser, AuthTokenResponse, RegisterRequest, LoginRequest } from '@seo
 import { hashToken } from './security.js';
 import { DATA_DIR_MODE } from './data-permissions.js';
 import { writeDataFile } from './data-file.js';
+import { MAX_NAME_LENGTH, assertNameLength, assertSingleEmail } from './mail-values.js';
 
 const authDataDir = path.resolve(process.cwd(), '.data', 'auth');
 try {
@@ -229,9 +230,12 @@ export function registerWithPassword(req: RegisterRequest): AuthTokenResponse & 
   if (!email || !req.password) {
     throw new Error('メールアドレスとパスワードは必須です');
   }
+  assertSingleEmail(email);
   if (req.password.length < 10) {
     throw new Error('パスワードは10文字以上で指定してください');
   }
+  const requestedName = req.name?.trim();
+  if (requestedName) assertNameLength(requestedName);
 
   // 重複チェック
   for (const u of usersMap.values()) {
@@ -243,7 +247,7 @@ export function registerWithPassword(req: RegisterRequest): AuthTokenResponse & 
   const salt = crypto.randomBytes(16).toString('hex');
   const passwordHash = hashPassword(req.password, salt);
   const userId = `usr_${Date.now().toString(36)}_${crypto.randomBytes(4).toString('hex')}`;
-  const defaultName = req.name?.trim() || email.split('@')[0];
+  const defaultName = requestedName || email.split('@')[0].slice(0, MAX_NAME_LENGTH);
 
   const verificationCode = generateVerificationCode();
   const verificationExpires = Date.now() + 24 * 3600 * 1000; // 24時間
@@ -427,7 +431,9 @@ export function updateUserProfile(userId: string, updates: { name?: string }): A
   }
 
   if (updates.name && updates.name.trim()) {
-    user.name = updates.name.trim();
+    const name = updates.name.trim();
+    assertNameLength(name);
+    user.name = name;
   }
 
   usersMap.set(userId, user);
@@ -483,9 +489,7 @@ export function changeUserPassword(userId: string, currentPass: string, newPass:
 // 8. メールアドレス変更申請 (新コード発行 & 未認証化)
 export function changeUserEmail(userId: string, newEmail: string): { user: AuthUser; verificationCode: string } {
   const normEmail = newEmail.trim().toLowerCase();
-  if (!normEmail || !normEmail.includes('@')) {
-    throw new Error('有効なメールアドレスを入力してください');
-  }
+  assertSingleEmail(normEmail);
 
   const user = usersMap.get(userId);
   if (!user) {

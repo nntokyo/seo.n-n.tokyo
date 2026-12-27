@@ -57,7 +57,7 @@ export default function AlertsSettingsPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(settings),
       });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `HTTP ${res.status}`);
       const updated = await res.json();
       setSettings(updated);
       setMessage({ type: 'success', text: '監視アラート設定を保存しました。' });
