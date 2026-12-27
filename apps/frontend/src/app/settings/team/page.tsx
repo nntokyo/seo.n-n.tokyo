@@ -55,7 +55,7 @@ export default function TeamSettingsPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name: inviteName, email: inviteEmail, role: inviteRole }),
       });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `HTTP ${res.status}`);
       await res.json();
       setMessage({ type: 'success', text: `招待メールを ${inviteEmail} に送信しました` });
       setShowInviteModal(false);
