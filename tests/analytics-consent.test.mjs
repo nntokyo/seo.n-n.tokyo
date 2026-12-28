@@ -30,8 +30,10 @@ function browser({ consent, cookies = {}, storage = true } = {}) {
     set cookie(v) { deleted.push(v); },
   });
   set('navigator', { sendBeacon: (url, data) => { sent.push(String(url)); bodies.push(data); return true; } });
+  const images = [];
+  for (const name of ['HTMLImageElement', 'HTMLScriptElement']) set(name, class { set src(value) { images.push(String(value)); } });
   set('fetch', async (url, init) => { sent.push(String(url)); bodies.push(init?.body); return new Response('ok'); });
-  return { store, scripts, sent, bodies, deleted, calls: () => (globalThis.dataLayer ?? []).map((a) => [...a]) };
+  return { store, scripts, sent, bodies, images, deleted, calls: () => (globalThis.dataLayer ?? []).map((a) => [...a]) };
 }
 
 test('選ぶまでと、断ったあとは、計測を読み込まない', () => {
@@ -107,7 +109,7 @@ test('計測の送信から、診断した URL を外す。ほかの項目と、
   const b = browser();
   acceptAnalytics(ID);
   const page = encodeURIComponent('https://seo.n-n.tokyo/audit/1?url=https%3A%2F%2Fdiag.example%2Fsecret&tab=links');
-  const cleaned = encodeURIComponent('https://seo.n-n.tokyo/audit/1?tab=links');
+  const cleaned = encodeURIComponent('https://seo.n-n.tokyo/audit/id?tab=links');
   const collect = 'https://region1.google-analytics.com/g/collect?v=2';
   await fetch(`${collect}&dl=${page}&dt=t&dr=${page}`);
   navigator.sendBeacon(`${collect}&dl=${page}`);
@@ -125,6 +127,39 @@ test('計測の送信から、診断した URL を外す。ほかの項目と、
     'en=form_start&ep.form_destination=&epn.form_length=1\r\nen=file_download&ep.link_text=&ep.file_name=&ep.file_extension=pdf',
   );
   assert.equal(removeDiagnosedUrl('dl=%E0%A4%A&x=1'), 'dl=&x=1', '読めない URL は送らない');
+});
+
+test('計測の送信から、プロジェクト・診断・巡回の番号を外す。ページの種類は残す', () => {
+  const sent = (path) => {
+    const url = encodeURIComponent(`https://seo.n-n.tokyo${path}`);
+    const [dl, dr] = removeDiagnosedUrl(`v=2&dl=${url}&dr=${url}`).split('&').slice(1).map((pair) => decodeURIComponent(pair.slice(3)).replace('https://seo.n-n.tokyo', ''));
+    assert.equal(dl, dr);
+    return dl;
+  };
+  for (const [path, expected] of [
+    ['/projects/proj_1a2b', '/projects/id'], ['/projects/proj_1a2b/diff', '/projects/id/diff'], ['/audit/audit_x_1a2b/meta?url=a', '/audit/id/meta'],
+    ['/reports/audit_x_1a2b', '/reports/id'], ['/crawl/crawl_1a2b/graph', '/crawl/id/graph'],
+    ['/crawl/new', '/crawl/new'], ['/projects', '/projects'], ['/tools/llms-txt', '/tools/llms-txt'], ['/', '/'],
+  ]) assert.equal(sent(path), expected);
+  // 番号のある画面を足したら、外す対象にも足す
+  const app = new URL('../apps/frontend/src/app/', import.meta.url);
+  const dynamic = fs.readdirSync(app, { recursive: true }).filter((dir) => /^[^[]*\[[^\]]+\]$/.test(dir)).map((dir) => dir.split('/')[0]);
+  assert.deepEqual([...new Set(dynamic)].sort(), ['audit', 'crawl', 'projects', 'reports']);
+});
+
+test('画像とスクリプトの読み込みで送る分からも番号を外し、止めたあとは送らない。ほかのものは変えない', () => {
+  const b = browser();
+  acceptAnalytics(ID);
+  const open = (src) => { new HTMLImageElement().src = src; };
+  open('https://www.googletagmanager.com/td?id=G-1&dl=seo.n-n.tokyo%2Fcrawl%2Fcrawl_1a2b&dt=t');
+  open('https://img.example/a.png?dl=1');
+  const load = (src) => { new HTMLScriptElement().src = src; };
+  load('https://www.googletagmanager.com/gtag/js?id=G-1&is_td=1&dl=seo.n-n.tokyo/projects/proj_1a2b&z=0');
+  declineAnalytics(ID);
+  open('https://www.googletagmanager.com/td?id=G-1');
+  load('https://www.googletagmanager.com/gtag/js?id=G-1&is_td=1');
+  open('/logo.png');
+  assert.deepEqual(b.images, ['https://www.googletagmanager.com/td?id=G-1&dl=&dt=t', 'https://img.example/a.png?dl=1', 'https://www.googletagmanager.com/gtag/js?id=G-1&is_td=1&dl=&z=0', '/logo.png']);
 });
 
 test('計測のタグを読み込む所は、同意の処理だけ', () => {
