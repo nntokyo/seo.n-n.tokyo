@@ -26,6 +26,7 @@ import {
   generateLinkOptimizationReport,
   addProgressListener,
   removeProgressListener,
+  canReadCrawl,
 } from './crawler.js';
 import {
   listProjects,
@@ -688,6 +689,11 @@ ${linksSection}
   // ディープクロール & 内部リンク有向グラフ (SCR-10 〜 SCR-14)
   // ==============================================================================
 
+  // 他人の結果は存在を明かさず 404 にする
+  const crawlReader = async (request: any, reply: any) => {
+    if (!canReadCrawl(request.params.sessionId, currentUser(request)?.id)) return reply.status(404).send({ error: 'Crawl session not found' });
+  };
+
   // クロール開始 (SCR-10)
   fastify.post('/api/v1/crawl/start', { onRequest: limitCrawl }, async (request, reply) => {
     const body = (request.body || {}) as { url?: string; maxPages?: number };
@@ -695,7 +701,7 @@ ${linksSection}
       return reply.status(400).send({ error: 'url is required' });
     }
     try {
-      const sessionId = await startCrawlSession(body.url, body.maxPages || 60);
+      const sessionId = await startCrawlSession(body.url, body.maxPages || 60, currentUser(request)?.id ?? null);
       return { sessionId, status: 'started' };
     } catch (err: any) {
       fastify.log.error(err);
@@ -704,7 +710,7 @@ ${linksSection}
   });
 
   // クロール進捗取得 (ポーリング用)
-  fastify.get('/api/v1/crawl/:sessionId/status', async (request, reply) => {
+  fastify.get('/api/v1/crawl/:sessionId/status', { onRequest: crawlReader }, async (request, reply) => {
     const { sessionId } = request.params as { sessionId: string };
     const state = getCrawlSession(sessionId);
     if (!state) {
@@ -714,7 +720,7 @@ ${linksSection}
   });
 
   // クロール進捗 Server-Sent Events (SCR-11)
-  fastify.get('/sse/crawl/:sessionId', (request, reply) => {
+  fastify.get('/sse/crawl/:sessionId', { onRequest: crawlReader }, (request, reply) => {
     const { sessionId } = request.params as { sessionId: string };
     if (!getCrawlSession(sessionId)) return reply.status(404).send({ error: 'Crawl session not found' });
     reply.raw.setHeader('Content-Type', 'text/event-stream');
@@ -738,7 +744,7 @@ ${linksSection}
   });
 
   // 内部リンク有向グラフ (SCR-12)
-  fastify.get('/api/v1/crawl/:sessionId/graph', async (request, reply) => {
+  fastify.get('/api/v1/crawl/:sessionId/graph', { onRequest: crawlReader }, async (request, reply) => {
     const { sessionId } = request.params as { sessionId: string };
     const data = getCrawlGraphData(sessionId);
     if (!data) {
@@ -748,7 +754,7 @@ ${linksSection}
   });
 
   // リンク切れ404一覧 (SCR-13)
-  fastify.get('/api/v1/crawl/:sessionId/broken', async (request, reply) => {
+  fastify.get('/api/v1/crawl/:sessionId/broken', { onRequest: crawlReader }, async (request, reply) => {
     const { sessionId } = request.params as { sessionId: string };
     const data = getCrawlBrokenData(sessionId);
     if (!data) {
@@ -758,7 +764,7 @@ ${linksSection}
   });
 
   // サイト構造階層ツリー (SCR-14)
-  fastify.get('/api/v1/crawl/:sessionId/tree', async (request, reply) => {
+  fastify.get('/api/v1/crawl/:sessionId/tree', { onRequest: crawlReader }, async (request, reply) => {
     const { sessionId } = request.params as { sessionId: string };
     const data = getCrawlTreeData(sessionId);
     if (!data) {
@@ -768,7 +774,7 @@ ${linksSection}
   });
 
   // 内部リンク & トピッククラスター最適化レポート (18項目準拠)
-  fastify.get('/api/v1/crawl/:sessionId/clusters', async (request, reply) => {
+  fastify.get('/api/v1/crawl/:sessionId/clusters', { onRequest: crawlReader }, async (request, reply) => {
     const { sessionId } = request.params as { sessionId: string };
     const data = generateLinkOptimizationReport(sessionId);
     if (!data) {

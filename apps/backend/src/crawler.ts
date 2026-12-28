@@ -28,6 +28,8 @@ import { DATA_DIR_MODE } from './data-permissions.js';
 import { writeDataFile } from './data-file.js';
 
 export interface InternalCrawlState {
+  /** 始めた会員。ログインしていない人が始めたものは null。この項目ができる前の結果には無い */
+  ownerId?: string | null;
   session: CrawlSessionSummary;
   nodes: Map<string, CrawlGraphNode>;
   edges: CrawlGraphEdge[];
@@ -58,6 +60,7 @@ function saveCrawlToDisk(sessionId: string, state: InternalCrawlState) {
   try {
     const filePath = storedPath(crawlDataDir, `${sessionId}.json`);
     const serialized = {
+      ownerId: state.ownerId,
       session: state.session,
       nodes: Array.from(state.nodes.values()),
       edges: state.edges,
@@ -81,6 +84,7 @@ function loadCrawlFromDisk(sessionId: string): InternalCrawlState | null {
         nodeMap.set(n.url, n);
       }
       const state: InternalCrawlState = {
+        ownerId: data.ownerId,
         session: data.session,
         nodes: nodeMap,
         edges: data.edges || [],
@@ -183,7 +187,7 @@ function calculatePageRank(nodes: Map<string, CrawlGraphNode>, edges: CrawlGraph
 }
 
 // クロール開始
-export async function startCrawlSession(targetUrl: string, maxPages = 60): Promise<string> {
+export async function startCrawlSession(targetUrl: string, maxPages = 60, ownerId: string | null = null): Promise<string> {
   const normUrl = normalizeUrl(targetUrl, targetUrl);
   if (!normUrl) throw new Error('有効なURLを指定してください');
 
@@ -192,6 +196,7 @@ export async function startCrawlSession(targetUrl: string, maxPages = 60): Promi
   const sessionId = `crawl_${crypto.randomBytes(8).toString('hex')}`;
 
   const state: InternalCrawlState = {
+    ownerId,
     session: {
       id: sessionId,
       targetUrl: normUrl,
@@ -452,6 +457,13 @@ export function getCrawlSession(sessionId: string): InternalCrawlState | null {
     state = loadCrawlFromDisk(sessionId) || undefined;
   }
   return state || null;
+}
+
+/** 会員が始めた結果は本人だけが、ログインしていない人が始めた結果は番号で読める。始めた人の記録が無い結果は表示しない */
+export function canReadCrawl(sessionId: string, userId: string | undefined): boolean {
+  const state = getCrawlSession(sessionId);
+  if (!state || state.ownerId === undefined) return false;
+  return state.ownerId === null || state.ownerId === userId;
 }
 
 export function getCrawlGraphData(sessionId: string): CrawlGraphResponse | null {
