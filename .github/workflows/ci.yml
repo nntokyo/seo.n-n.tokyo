@@ -49,3 +49,15 @@ jobs:
 
       - name: Build
         run: pnpm build
+
+      # テストは src を動かすので、まとめた dist/server.js が起動することは、ここで見る
+      - name: Start the bundled backend
+        working-directory: apps/backend
+        env:
+          NODE_ENV: production
+          BACKEND_PORT: "5699"
+          HOST: 127.0.0.1
+          ENCRYPTION_MASTER_KEY: ci-only
+        run: |
+          node dist/server.js &
+          curl -fsS --retry 20 --retry-delay 1 --retry-connrefused http://127.0.0.1:5699/api/health
