@@ -41,7 +41,7 @@ flowchart LR
 | `POST` | `/api/v1/crawl/start` | サイト全体ディープクロールセッションの開始 | 必須 |
 | `POST` | `/api/v1/crawl/:sessionId/pause` | クロールの一時停止（チェックポイント保存） | 必須 |
 | `POST` | `/api/v1/crawl/:sessionId/resume`| 中断されたクロールセッションの再開 | 必須 |
-| `GET` | `/sse/crawl/:sessionId` | クロール進捗リアルタイムストリーム | 必須 |
+| `GET` | `/sse/crawl/:sessionId` | クロール進捗リアルタイムストリーム。この行から下の`clusters`までの入口は、会員が始めた結果なら本人だけが読める（ほかの人と、始めた人の記録が無い前の結果は404） | 必須 |
 | `GET` | `/api/v1/crawl/:sessionId/status`| 巡回進捗・処理ページ数・404件数 | 必須 |
 | `GET` | `/api/v1/crawl/:sessionId/graph` | **D3.js用 内部リンク有向グラフ (Nodes / Edges)** | 必須 |
 | `GET` | `/api/v1/crawl/:sessionId/broken`| リンク切れ（404/500）およびリンク元一覧 | 必須 |
