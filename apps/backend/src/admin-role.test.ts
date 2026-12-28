@@ -59,22 +59,21 @@ test('未確認のアドレスで先に登録した他人とは別の登録が�
   assert.equal(auth.verifySessionToken(owner.token)?.role, 'ADMIN');
 });
 
-test('アドレスを変えてから自分の Google でログインしても、変えた先は確認済みにならず、管理者にもならない', () => {
+test('変更先のアドレスは、確認が済むまで自分のものにならない。元のアドレスは確認済みのまま', () => {
   process.env.ADMIN_EMAILS = 'chief@example.com';
   const { user } = google('g-climber', 'climber@example.com');
   auth.changeUserEmail(user.id, 'chief@example.com');
   const again = google('g-climber', 'climber@example.com');
   assert.equal(again.user.id, user.id);
-  assert.equal(again.user.email, 'chief@example.com');
-  assert.equal(again.user.emailVerified, false);
-  assert.equal(again.user.role, 'MEMBER');
+  assert.deepEqual([again.user.email, again.user.emailVerified, again.user.role], ['climber@example.com', true, 'MEMBER']);
+  assert.equal(auth.verifySessionToken(again.token)?.pendingEmail, 'chief@example.com');
 
-  // 本人が Google でログインすると、別の登録になる。先の人は、自分の登録のまま、アドレスだけを失う
+  // 本人が Google でログインすると、別の登録になる。先の人の登録は変わらない
   const chief = google('g-chief', 'chief@example.com');
   assert.equal(chief.user.role, 'ADMIN');
   assert.notEqual(chief.user.id, user.id);
   const climber = google('g-climber', 'climber@example.com').user;
-  assert.deepEqual([climber.id, climber.email, climber.emailVerified, climber.role], [user.id, '', false, 'MEMBER']);
+  assert.deepEqual([climber.id, climber.email, climber.emailVerified, climber.role], [user.id, 'climber@example.com', true, 'MEMBER']);
 });
 
 test('アドレスを外された登録は、新しいアドレスを入れ直せる。空のアドレスには確認コードを作らない', () => {
@@ -86,7 +85,8 @@ test('アドレスを外された登録は、新しいアドレスを入れ直�
 
   const { verificationCode } = auth.changeUserEmail(early.user.id, 'mine@example.com');
   // 確認のメールを送れなかったときは、空のアドレスに戻る
-  auth.restoreUserEmail(early.user.id, '', false);
+  auth.cancelEmailChange(early.user.id, verificationCode);
+  assert.equal(find(early.user.id).email, '');
   assert.throws(() => auth.verifyEmailCode(early.user.id, verificationCode));
   const retry = auth.changeUserEmail(early.user.id, 'mine@example.com');
   assert.equal(auth.verifyEmailCode(early.user.id, retry.verificationCode).emailVerified, true);
@@ -102,7 +102,12 @@ test('コードを作り直しても、別の登録から試しても、同じ�
   let last = { id: '', code: '' };
   for (let round = 0; round < 10; round++) {
     const { id } = people[round % 2];
-    auth.changeUserEmail(people[(round + 1) % 2].id, `parked-${round}@example.com`);
+    if (compared === 20) {
+      // 上限のあとは、コードを作らない（メールも送らない）
+      assert.throws(() => auth.changeUserEmail(id, 'target@example.com'), /上限/);
+      assert.throws(() => auth.registerWithPassword({ email: 'target@example.com', password }), /上限/);
+      continue;
+    }
     const { verificationCode } = auth.changeUserEmail(id, 'target@example.com');
     last = { id, code: verificationCode };
     for (let i = 0; i < 5; i++) {
@@ -114,6 +119,8 @@ test('コードを作り直しても、別の登録から試しても、同じ�
   assert.equal(compared, 20);
   // 止まったあとは、正しいコードでも通らない
   assert.throws(() => auth.verifyEmailCode(last.id, last.code), /上限/);
+  t.mock.timers.tick(60_001);
+  assert.throws(() => auth.resendVerificationCode(last.id), /上限/);
   assert.equal(find(last.id).role, 'MEMBER');
 
   // 24 時間たてば、新しいコードで確認できる
@@ -122,11 +129,79 @@ test('コードを作り直しても、別の登録から試しても、同じ�
   assert.equal(auth.verifyEmailCode(last.id, verificationCode).emailVerified, true);
 });
 
-test('アドレスを元に戻せば、同じ Google のログインで確認済みに戻る', () => {
+test('打ち間違えたアドレスへの変更は、元のアドレスに影響しない。入れ直せば、前のコードは使えない', () => {
   const { user } = google('g-back', 'back@example.com');
-  auth.changeUserEmail(user.id, 'typo@example.com');
-  auth.changeUserEmail(user.id, 'back@example.com');
-  assert.equal(google('g-back', 'back@example.com').user.emailVerified, true);
+  const typo = auth.changeUserEmail(user.id, 'typo@example.com');
+  assert.deepEqual([find(user.id).email, find(user.id).emailVerified, auth.verifiedEmailOf(user.id)], ['back@example.com', true, 'back@example.com']);
+  assert.throws(() => auth.changeUserEmail(user.id, 'back@example.com'), /現在のメールアドレスと同じ/);
+  const right = auth.changeUserEmail(user.id, 'right@example.com');
+  // 先の変更のメールの失敗は、あとの変更を取り消さない
+  auth.cancelEmailChange(user.id, typo.verificationCode);
+  if (typo.verificationCode !== right.verificationCode) assert.throws(() => auth.verifyEmailCode(user.id, typo.verificationCode), /一致しません/);
+  assert.equal(auth.verifyEmailCode(user.id, right.verificationCode).email, 'right@example.com');
+});
+
+test('コードを送ったあとに、ほかの人が同じアドレスで登録したら、変更しない', () => {
+  const { user } = google('g-slow', 'slow@example.com');
+  const { verificationCode } = auth.changeUserEmail(user.id, 'race@example.com');
+  google('g-fast', 'race@example.com');
+  assert.throws(() => auth.verifyEmailCode(user.id, verificationCode), /既に使用されています/);
+  assert.equal(find(user.id).email, 'slow@example.com');
+});
+
+test('変更の確認待ちの間も、元のアドレスでログインでき、再送は変更先に送る', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const local = auth.registerWithPassword({ email: 'before@example.com', password });
+  auth.verifyEmailCode(local.user.id, local.verificationCode!);
+  auth.changeUserEmail(local.user.id, 'after@example.com');
+  assert.equal(auth.loginWithPassword({ email: 'before@example.com', password }).user.id, local.user.id);
+  assert.throws(() => auth.loginWithPassword({ email: 'after@example.com', password }));
+  t.mock.timers.tick(60_001);
+  const again = auth.resendVerificationCode(local.user.id);
+  assert.equal(again.email, 'after@example.com');
+  auth.verifyEmailCode(local.user.id, again.verificationCode);
+  assert.equal(auth.loginWithPassword({ email: 'after@example.com', password }).user.id, local.user.id);
+  assert.equal(auth.verifySessionToken(local.token)?.pendingEmail, undefined);
+});
+
+test('失敗の記録が上限からあふれても、会員のアドレスは止まったまま。知らないアドレスの古い記録は捨てる', () => {
+  auth.registerWithPassword({ email: 'member@example.com', password });
+  const fail = (email: string) => { try { auth.loginWithPassword({ email, password }); } catch (error) { return (error as Error).message; } };
+  const wrong = () => { try { auth.loginWithPassword({ email: 'member@example.com', password: 'wrong-password' }); } catch (error) { return (error as Error).message; } };
+  for (let i = 0; i < 5; i++) { fail('locked@example.com'); wrong(); }
+  assert.match(fail('locked@example.com')!, /上限/);
+  for (let i = 0; i < 10; i++) assert.doesNotMatch(fail(`${'a'.repeat(300)}@example.com`)!, /上限/);
+  for (let i = 0; i < 9_000; i++) fail(`flood-${i}@example.com`);
+  assert.match(fail('locked@example.com')!, /上限/);
+  for (let i = 9_000; i < 10_001; i++) fail(`flood-${i}@example.com`);
+  assert.doesNotMatch(fail('locked@example.com')!, /上限/);
+  assert.match(wrong()!, /上限/);
+});
+
+test('変更先のコードは、いまのアドレスのコードと別に保存する。前の版が読む項目には入れない', () => {
+  process.env.ADMIN_EMAILS = 'chair@example.com';
+  const stored = (id: string) => JSON.parse(fs.readFileSync(path.join(root, '.data', 'auth', 'users.json'), 'utf8')).find((u: { id: string }) => u.id === id);
+  const { user, verificationCode } = auth.registerWithPassword({ email: 'chair@example.com', password });
+  assert.equal(stored(user.id).verificationCode, verificationCode);
+  const change = auth.changeUserEmail(user.id, 'own@example.com');
+  assert.equal(stored(user.id).verificationCode, undefined);
+  assert.equal(stored(user.id).pendingChange.code, change.verificationCode);
+  // 変更をやめたあとは、変更先のコードで、いまのアドレスを確認できない
+  auth.withdrawEmailChange(user.id);
+  assert.throws(() => auth.verifyEmailCode(user.id, change.verificationCode), /一致しません/);
+  assert.deepEqual([find(user.id).email, find(user.id).emailVerified, find(user.id).role], ['chair@example.com', false, 'MEMBER']);
+});
+
+test('変更先をほかの人が登録したら、再送しない。変更はやめられる', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const { user, token } = google('g-wait', 'wait@example.com');
+  auth.changeUserEmail(user.id, 'gone@example.com');
+  google('g-gone', 'gone@example.com');
+  t.mock.timers.tick(60_001);
+  assert.throws(() => auth.resendVerificationCode(user.id), /既に使用されています/);
+  auth.withdrawEmailChange(user.id);
+  const me = auth.verifySessionToken(token)!;
+  assert.deepEqual([me.email, me.emailVerified, me.pendingEmail], ['wait@example.com', true, undefined]);
 });
 
 test('コードで確認した別のアドレスは、Google のログインのあとも確認済みのまま', () => {

@@ -162,7 +162,7 @@ test('登録・アドレスの変更・招待・通知先の入口で、1 件の
     assert.throws(() => auth.registerWithPassword({ email: 'b@example.com', password, name: long }));
     assert.throws(() => auth.updateUserProfile(user.id, { name: long }));
     for (const name of [long, { length: 1e9 }, 123]) assert.throws(() => settings.addTeamMember('owner', name as string, 'b@example.com', 'viewer'));
-    assert.equal(auth.changeUserEmail(user.id, 'jiro@example.com').user.email, 'jiro@example.com');
+    assert.equal(auth.changeUserEmail(user.id, 'jiro@example.com').email, 'jiro@example.com');
     assert.equal(settings.addTeamMember('owner', '花子', 'hanako@example.com', 'viewer').email, 'hanako@example.com');
     assert.equal(settings.saveAlertSettings('owner', { notificationEmail: '' }).notificationEmail, '');
     // 前に保存された形の違う値があっても、通知を切れる

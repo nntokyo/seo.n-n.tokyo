@@ -72,7 +72,8 @@ import {
   listAllUsers,
   updateUserRole,
   rollbackRegistration,
-  restoreUserEmail,
+  cancelEmailChange,
+  withdrawEmailChange,
 } from './auth.js';
 
 import fs from 'node:fs';
@@ -166,6 +167,7 @@ async function main() {
   const limitMailByUser = () => limitWith([{ limit: 20, windowMs: 24 * 60 * MINUTE }], (message) => message, (request) => currentUser(request)?.id ?? clientKey(request.ip));
   const limitInvite = [limitMail(), limitMailByUser()];
   const limitResend = limitMail();
+  const limitLogin = limitWith([{ limit: 30, windowMs: 10 * MINUTE }], (message) => message);
   // 共用の PageSpeed の鍵で Google を呼ぶ直前に数える。1 日の枠を 1 つの接続元にも、全体でも使い切らせない
   const takeSharedKeyByClient = createRateLimiter({ limit: 100, windowMs: 24 * 60 * MINUTE });
   const takeSharedKeyInTotal = createRateLimiter({ limit: 5_000, windowMs: 24 * 60 * MINUTE });
@@ -173,9 +175,12 @@ async function main() {
 
   const readCookie = (request: any, name: string): string | undefined =>
     tokenFromCookieHeader(request.headers.cookie, name);
-  const authToken = (request: any): string | undefined =>
-    tokenFromAuthorizationHeader(request.headers.authorization) || readCookie(request, 'seo_auth_token');
-  const currentUser = (request: any) => verifySessionToken(authToken(request));
+  const authTokens = (request: any) => [tokenFromAuthorizationHeader(request.headers.authorization), readCookie(request, 'seo_auth_token')];
+  // 画面に残った古いトークンが無効なら、Cookie のログインで確かめる
+  const currentUser = (request: any) => {
+    const [bearer, cookie] = authTokens(request);
+    return verifySessionToken(bearer) ?? verifySessionToken(cookie);
+  };
   // 診断結果の読み取り者: ログインユーザー、または読み取り権限付き API キーの所有者
   const auditReaderId = (request: any): string | undefined => {
     const user = currentUser(request);
@@ -1173,7 +1178,7 @@ ${linksSection}
   });
 
   // メール＋パスワードログイン
-  fastify.post('/api/v1/auth/login', async (request, reply) => {
+  fastify.post('/api/v1/auth/login', { onRequest: limitLogin }, async (request, reply) => {
     const body = (request.body || {}) as { email?: string; password?: string };
     if (!body.email || !body.password) {
       return reply.status(400).send({ error: 'メールアドレスとパスワードを入力してください' });
@@ -1269,18 +1274,33 @@ ${linksSection}
     try {
       const result = changeUserEmail(user.id, body.newEmail.trim());
       try {
-        await sendVerificationEmail(result.user.email, result.verificationCode);
+        await sendVerificationEmail(result.email, result.verificationCode);
       } catch (error) {
-        restoreUserEmail(user.id, user.email, Boolean(user.emailVerified));
+        cancelEmailChange(user.id, result.verificationCode);
         throw error;
       }
       return {
         success: true,
-        message: '確認コードを送信しました。認証を完了してください。',
+        message: '新しいメールアドレスへ確認コードを送信しました。確認が済むまで、いまのメールアドレスのままです。',
       };
     } catch (err: any) {
       return reply.status(400).send({ error: err.message });
     }
+  });
+
+  // 確認待ちのメールアドレスの変更をやめる
+  fastify.delete('/api/v1/auth/email', async (request, reply) => {
+    const user = currentUser(request);
+    if (!user) {
+      return reply.status(401).send({ error: 'ログインが必要です' });
+    }
+    withdrawEmailChange(user.id);
+    return {
+      success: true,
+      message: user.emailVerified || !user.email
+        ? 'メールアドレスの変更をやめました'
+        : 'メールアドレスの変更をやめました。いまのアドレスを確認するには、認証コードを再発行してください',
+    };
   });
 
   // メール認証コード検証 (SCR-29)
@@ -1315,7 +1335,7 @@ ${linksSection}
       await limitResend(request, reply);
       if (reply.sent) return reply;
       const result = resendVerificationCode(user.id);
-      await sendVerificationEmail(user.email, result.verificationCode);
+      await sendVerificationEmail(result.email, result.verificationCode);
       return {
         success: true,
         message: '認証コードを再送信しました',
@@ -1327,7 +1347,7 @@ ${linksSection}
 
   // ログアウト
   fastify.post('/api/v1/auth/logout', async (request, reply) => {
-    logoutSession(authToken(request));
+    for (const token of authTokens(request)) logoutSession(token);
     return reply
       .header('Set-Cookie', `seo_auth_token=; Path=/; HttpOnly; SameSite=Lax${secureCookie}; Max-Age=0`)
       .send({ success: true });

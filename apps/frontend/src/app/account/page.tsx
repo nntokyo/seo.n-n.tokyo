@@ -60,11 +60,8 @@ export default function AccountPage() {
   const [passError, setPassError] = useState<string | null>(null);
 
   const fetchUserData = async () => {
-    const token = localStorage.getItem('seo_auth_token');
-    if (!token) {
-      router.push('/login');
-      return;
-    }
+    // Google だけでログインした人には、この値が無い。サーバーは Cookie でも本人を確かめる
+    const token = localStorage.getItem('seo_auth_token') || '';
 
     try {
       // ユーザー照会
@@ -215,6 +212,28 @@ export default function AccountPage() {
     }
   };
 
+  // 確認待ちの変更をやめる
+  const handleWithdrawEmail = async () => {
+    setVerificationError(null);
+    setVerificationNotice(null);
+    try {
+      const token = localStorage.getItem('seo_auth_token') || '';
+      const res = await fetch(`${API_BASE}/api/v1/auth/email`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || '変更をやめられませんでした');
+      }
+      setVerificationCodeInput('');
+      setEmailSuccess((await res.json()).message);
+      await fetchUserData();
+    } catch (err: any) {
+      setVerificationError(err.message || '変更をやめられませんでした');
+    }
+  };
+
   // 認証コード再送信
   const handleResendVerification = async () => {
     setIsResendingCode(true);
@@ -360,16 +379,19 @@ export default function AccountPage() {
       {/* Main Container */}
       <main className="flex-1 max-w-5xl mx-auto w-full px-4 sm:px-6 py-10 space-y-8">
         {/* Email Verification Banner if Unverified */}
-        {!user?.emailVerified && (
+        {(!user?.emailVerified || user.pendingEmail) && (
           <div className="p-6 rounded-3xl border border-amber-500/30 bg-amber-500/10 text-amber-200 space-y-4 shadow-lg shadow-amber-500/5">
             <div className="flex items-start gap-3">
               <ShieldAlert className="w-6 h-6 text-amber-400 shrink-0 mt-0.5" />
               <div className="space-y-1">
                 <h3 className="text-base font-bold text-amber-300">
-                  メールアドレスが未認証です（プロジェクト機能制限中）
+                  {user?.emailVerified ? '新しいメールアドレスの確認待ちです' : 'メールアドレスが未認証です（プロジェクト機能制限中）'}
                 </h3>
                 <p className="text-xs text-amber-200/90 leading-relaxed">
-                  不正アクセス防止およびセキュリティ保護のため、メールアドレス認証が完了するまで新規プロジェクト作成・編集・削除・詳細照会が制限されます。
+                  {user?.pendingEmail && (
+                    <span className="block break-all">確認コードの送り先: {user.pendingEmail}（確認が済むまで、いまのメールアドレスのままです）</span>
+                  )}
+                  {!user?.emailVerified && '不正アクセス防止およびセキュリティ保護のため、メールアドレス認証が完了するまで新規プロジェクト作成・編集・削除・詳細照会が制限されます。'}
                   発行された6桁の認証コードを入力して認証を完了してください。
                 </p>
               </div>
@@ -415,6 +437,15 @@ export default function AccountPage() {
                 {isResendingCode ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
                 <span>認証コードを再発行</span>
               </button>
+              {user?.pendingEmail && (
+                <button
+                  type="button"
+                  onClick={handleWithdrawEmail}
+                  className="w-full sm:w-auto px-4 py-2.5 rounded-xl border border-white/10 hover:bg-white/10 text-white text-xs font-mono transition-colors cursor-pointer"
+                >
+                  変更をやめる
+                </button>
+              )}
             </form>
           </div>
         )}

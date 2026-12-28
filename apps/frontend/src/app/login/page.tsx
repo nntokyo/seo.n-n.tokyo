@@ -48,6 +48,8 @@ function LoginForm() {
           return res.json();
         })
         .then((data: { user: AuthUser }) => {
+          // 前のパスワードのログインの値が残っていると、Cookie より先に使われる
+          localStorage.removeItem('seo_auth_token');
           localStorage.setItem('seo_auth_user', JSON.stringify(data.user));
           setSuccessMsg(`ようこそ、${data.user.name}さん！ログインしました。`);
           setTimeout(() => {

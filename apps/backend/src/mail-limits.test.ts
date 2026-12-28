@@ -79,6 +79,26 @@ fs.writeFileSync(${JSON.stringify(outbox)} + '/' + process.hrtime.bigint(), fs.r
     assert.equal((await call('PUT', '/api/v1/auth/email', '203.0.113.5', { newEmail: 'new6@example.com' }, token)).status, 429);
     for (let i = 0; i < 6; i++) assert.equal((await call('POST', '/api/v1/auth/resend-verification', '203.0.113.6', {}, token)).status, 400); // 送った直後なので断る。数えない
     assert.equal(mails().length, 31);
+
+    // 画面に古いトークンが残っていても、Cookie のログインで通る。変更をやめると、元のアドレスのまま
+    const withCookie = async (method: string, url: string, cookie: string) => {
+      const res = await fetch(`http://127.0.0.1:${port}${url}`, { method, headers: { Authorization: 'Bearer old-token', Cookie: `seo_auth_token=${cookie}` } });
+      return { status: res.status, body: await res.json() as any };
+    };
+    assert.equal((await withCookie('GET', '/api/v1/auth/me', token)).body.user.pendingEmail, 'new5@example.com');
+    assert.equal((await withCookie('DELETE', '/api/v1/auth/email', token)).status, 200);
+    const me = (await withCookie('GET', '/api/v1/auth/me', token)).body.user;
+    assert.deepEqual([me.email, me.emailVerified, me.pendingEmail], ['user1@example.com', true, undefined]);
+    assert.equal((await withCookie('DELETE', '/api/v1/auth/email', 'other')).status, 401);
+    // ログアウトは、Cookie のログインも終わらせる
+    assert.equal((await withCookie('POST', '/api/v1/auth/logout', token)).status, 200);
+    assert.equal((await withCookie('GET', '/api/v1/auth/me', token)).status, 401);
+
+    // ログイン：1 つの接続元から 10 分に 30 回まで。別の接続元は止まらない
+    const login = (n: number, ip: string) => call('POST', '/api/v1/auth/login', ip, { email: `nobody${n}@example.com`, password: 'password-for-test' });
+    for (let n = 0; n < 30; n++) assert.equal((await login(n, '203.0.113.7')).status, 401);
+    assert.equal((await login(30, '203.0.113.7')).status, 429);
+    assert.equal((await login(30, '203.0.113.8')).status, 401);
   } finally {
     child.kill();
     await new Promise((resolve) => (child.exitCode !== null || child.signalCode !== null ? resolve(null) : child.once('exit', resolve)));
