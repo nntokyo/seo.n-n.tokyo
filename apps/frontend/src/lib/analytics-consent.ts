@@ -42,7 +42,8 @@ const GA_HOST = /^https:\/\/([\w-]+\.)*(google-analytics\.com|analytics\.google\
 const SAFE_EVENT_PARAMS = new Set(['ep.outbound', 'ep.file_extension']);
 
 /**
- * 計測の送信から、利用者が診断した URL を外す。診断した URL は ?url= でページの URL に入り、
+ * 計測の送信から、利用者が診断した URL と、プロジェクト・診断・巡回の番号を外す。
+ * 番号はページの場所（/audit/番号 など）に入る。診断した URL は ?url= でページの URL に入り、
  * 開いたページ（dl）と直前のページ（dr）として送られる。追加の項目（ep.*）にも、リンク先・リンクの文字・フォームの送信先として入り、
  * 種類は Google の管理画面の設定で増えるので、URL の入らないものだけを残す。
  * gtag は URL も本文も文字列で渡すので、Request の中の本文や Blob は見ない
@@ -53,6 +54,7 @@ export function removeDiagnosedUrl(text: string): string {
     try {
       const page = new URL(decodeURIComponent(value));
       page.searchParams.delete('url');
+      page.pathname = page.pathname.replace(/^\/(projects|audit|reports|crawl)\/(?!new(?:\/|$))[^/]+/, '/$1/id');
       return `${before}${key}=${encodeURIComponent(page.href)}`;
     } catch {
       return `${before}${key}=`;
@@ -81,6 +83,20 @@ function guardRequests(id: string) {
     if (blocked(String(url))) return true;
     return GA_HOST.test(String(url)) ? beacon(removeDiagnosedUrl(String(url)), clean(data)) : beacon(url, data);
   };
+  // gtag は、一部の送信に画像とスクリプトの読み込みを使う
+  for (const element of [globalThis.HTMLImageElement, globalThis.HTMLScriptElement]) {
+    const src = element && Object.getOwnPropertyDescriptor(element.prototype, 'src');
+    if (!src?.set) continue;
+    const setSrc = src.set;
+    Object.defineProperty(element.prototype, 'src', {
+      ...src,
+      set(this: HTMLElement, value: string) {
+        const url = String(value);
+        if (blocked(url)) return;
+        setSrc.call(this, GA_HOST.test(url) ? removeDiagnosedUrl(url) : value);
+      },
+    });
+  }
 }
 
 /** 計測を読み込む。何度呼んでも 1 回だけ */
