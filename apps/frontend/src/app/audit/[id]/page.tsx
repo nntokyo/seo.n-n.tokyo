@@ -74,7 +74,7 @@ export default function AuditDetailPage() {
       }
     }
 
-    // 2. URLクエリパラメータの取得 (auto-recovery用)
+    // 2. URLクエリパラメータの取得 (再診断の欄に入れておく)
     const queryUrl = typeof window !== 'undefined'
       ? new URLSearchParams(window.location.search).get('url')
       : null;
@@ -106,31 +106,12 @@ export default function AuditDetailPage() {
         }
       }
 
-      const endpoint = queryUrl
-        ? `/api/v1/audit/results/${id}?url=${encodeURIComponent(queryUrl)}`
-        : `/api/v1/audit/results/${id}`;
-      const res = await fetch(endpoint);
+      const res = await fetch(`/api/v1/audit/results/${id}`);
 
       if (!res.ok) {
-        const notFound = '診断結果が見つからないか、見る権限がありません。下記からURLを入力して再診断を行ってください。';
-        // 3. クエリURLがあれば即座にクイック診断を実行して復旧
-        if (queryUrl && res.status !== 429) {
-          const autoRes = await fetch('/api/v1/audit/quick', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ url: queryUrl }),
-          });
-          if (autoRes.ok) {
-            const autoData = await autoRes.json();
-            setAudit(autoData);
-            if (typeof window !== 'undefined') {
-              try { sessionStorage.setItem(`audit_${id}`, JSON.stringify(autoData)); } catch {}
-            }
-            return;
-          }
-          throw new Error(await apiErrorMessage(autoRes, notFound));
-        }
-        throw new Error(await apiErrorMessage(res, notFound));
+        // 自動では診断し直さない。閉じた結果や消した結果が、戻ったように見えるため
+        if (queryUrl) setInlineUrl(queryUrl);
+        throw new Error(await apiErrorMessage(res, 'この結果は見つかりませんでした。もう一度診断するには、URLを確かめてボタンを押してください。'));
       }
 
       const data = await res.json();
@@ -365,6 +346,9 @@ export default function AuditDetailPage() {
 
       {/* 2. Main Container */}
       <main className="flex-1 max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-8 space-y-8">
+        <p className="text-xs leading-5 text-slate-400">
+          ログインせずに実行した診断の結果は、結果のURLを知っている人も見られます。
+        </p>
         {audit.jevShadow && (
           <section className="rounded-2xl border border-violet-500/20 bg-violet-500/5 p-4">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">

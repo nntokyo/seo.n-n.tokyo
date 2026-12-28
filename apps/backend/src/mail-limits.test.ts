@@ -37,7 +37,7 @@ fs.writeFileSync(${JSON.stringify(outbox)} + '/' + process.hrtime.bigint(), fs.r
     });
     return { status: res.status, retryAfter: Number(res.headers.get('retry-after')), body: await res.json() as any };
   };
-  const register = (n: number, ip: string) => call('POST', '/api/v1/auth/register', ip, { email: `user${n}@example.com`, password: 'password-for-test', name: `会員${n}` });
+  const register = (n: number, ip: string) => call('POST', '/api/v1/auth/register', ip, { email: `user${n}@example.com`, password: 'password-for-test', name: `会員${n}`, ageConfirmed: true });
   try {
     for (let i = 0; ; i++) {
       if (await fetch(`http://127.0.0.1:${port}/api/health`).then((res) => res.ok, () => false)) break;

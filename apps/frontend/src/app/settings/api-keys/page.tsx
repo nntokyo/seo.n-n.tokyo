@@ -183,8 +183,8 @@ export default function ApiKeysSettingsPage() {
             <h3 className="text-xs font-mono uppercase font-semibold">APIリクエスト サンプルコード (cURL)</h3>
           </div>
           <pre className="bg-black/60 p-4 rounded-xl text-xs font-mono text-cyan-300 border border-white/5 overflow-x-auto">
-{`curl -X POST https://seo.n-n.tokyo/api/v1/audit/quick \\
-  -H "Authorization: Bearer YOUR_API_KEY" \\
+{`curl -X POST https://seo.n-n.tokyo/api/v1/api/audit/quick \\
+  -H "X-API-Key: YOUR_API_KEY" \\
   -H "Content-Type: application/json" \\
   -d '{"url": "https://example.com"}'`}
           </pre>

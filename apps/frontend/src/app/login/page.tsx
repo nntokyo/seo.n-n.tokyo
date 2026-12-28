@@ -16,6 +16,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { AuthUser, AuthTokenResponse } from '@seo/shared';
+import { AgeConfirmField } from '../../components/AgeConfirmField';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || '';
 
@@ -31,6 +32,36 @@ function LoginForm() {
   const [googleLoading, setGoogleLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [ageConfirmed, setAgeConfirmed] = useState(false);
+  // Google で初めてログインした人。18歳以上の確認をしてから登録する
+  const googleSignup = searchParams.get('google_signup') === 'confirm';
+
+  const [googleSignupEmail, setGoogleSignupEmail] = useState('');
+
+  useEffect(() => {
+    if (!googleSignup) return;
+    let cancelled = false;
+    fetch(`${API_BASE}/api/v1/auth/google/signup`, { credentials: 'include' })
+      .then(async (res) => {
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error);
+        if (!cancelled) setGoogleSignupEmail(data.email);
+      })
+      .catch((err: Error) => {
+        if (!cancelled) setError(err.message || '登録するアカウントを確認できませんでした');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [googleSignup]);
+
+  const cancelGoogleSignup = async () => {
+    await fetch(`${API_BASE}/api/v1/auth/google/signup`, { method: 'DELETE', credentials: 'include' }).catch(() => {});
+    setAgeConfirmed(false);
+    setGoogleSignupEmail('');
+    setError(null);
+    router.replace('/login');
+  };
 
   // Google OAuth完了後はHttpOnly Cookieからユーザー情報だけを取得する。
   useEffect(() => {
@@ -75,7 +106,7 @@ function LoginForm() {
     setSuccessMsg(null);
 
     const endpoint = mode === 'login' ? '/api/v1/auth/login' : '/api/v1/auth/register';
-    const payload = mode === 'login' ? { email, password } : { email, password, name };
+    const payload = mode === 'login' ? { email, password } : { email, password, name, ageConfirmed };
 
     try {
       const res = await fetch(`${API_BASE}${endpoint}`, {
@@ -109,6 +140,28 @@ function LoginForm() {
     }
   };
 
+  const handleGoogleSignup = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await fetch(`${API_BASE}/api/v1/auth/google/signup`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ageConfirmed }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || '登録に失敗しました');
+      localStorage.removeItem('seo_auth_token');
+      localStorage.setItem('seo_auth_user', JSON.stringify(data.user));
+      router.push('/projects');
+    } catch (err: any) {
+      setError(err.message || '登録に失敗しました');
+      setLoading(false);
+    }
+  };
+
   // Googleログインボタン押下
   const handleGoogleLogin = async () => {
     setGoogleLoading(true);
@@ -126,6 +179,27 @@ function LoginForm() {
       setGoogleLoading(false);
     }
   };
+
+  if (googleSignup) {
+    return (
+      <form onSubmit={handleGoogleSignup} className="w-full max-w-md space-y-5 rounded-2xl border border-white/10 bg-slate-900/60 p-6">
+        <h1 className="text-lg font-bold text-white">Googleアカウントで新規登録</h1>
+        {googleSignupEmail && <p className="break-all text-sm text-slate-300">登録するアカウント：{googleSignupEmail}</p>}
+        <AgeConfirmField checked={ageConfirmed} onChange={setAgeConfirmed} />
+        {error && <p role="alert" className="text-sm text-rose-300">{error}</p>}
+        <button
+          type="submit"
+          disabled={loading || !googleSignupEmail}
+          className="min-h-11 w-full cursor-pointer rounded-xl bg-cyan-500 px-4 text-sm font-semibold text-black hover:bg-cyan-400 disabled:opacity-50"
+        >
+          登録する
+        </button>
+        <button type="button" onClick={cancelGoogleSignup} disabled={loading} className="min-h-11 cursor-pointer text-sm text-slate-300 underline hover:text-white disabled:opacity-50">
+          登録せずにログイン画面へ戻る
+        </button>
+      </form>
+    );
+  }
 
   return (
     <div className="w-full max-w-md space-y-6">
@@ -288,6 +362,8 @@ function LoginForm() {
               <span className="text-[10px] text-slate-500">10文字以上の安全なパスワードを入力してください</span>
             )}
           </div>
+
+          {mode === 'register' && <AgeConfirmField checked={ageConfirmed} onChange={setAgeConfirmed} />}
 
           <button
             type="submit"

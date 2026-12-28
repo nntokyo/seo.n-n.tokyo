@@ -529,6 +529,7 @@ export default function ProjectDetailPage() {
                   className="w-full px-3.5 py-2.5 rounded-xl bg-black/40 border border-white/10 text-white placeholder-slate-600 focus:outline-none focus:border-cyan-500"
                 />
                 <p className="text-[11px] text-slate-500">Google GeminiによるCore Web Vitals改善コードの生成に利用されます。</p>
+                <p className="text-[11px] leading-5 text-slate-400">Gemini API は、18歳以上の方だけが利用できます。ご自身のキーを、Google の規約に従ってお使いください。</p>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

@@ -9,7 +9,7 @@ import test from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { hashToken } from './security.js';
 
-test('巡回の結果を読める人：会員が始めたものは本人だけ。始めた人の記録が無いものは表示しない', { timeout: 60_000 }, async (t) => {
+test('巡回と診断の結果を読める人：会員のものは本人だけ。持ち主の記録が無いものは表示しない', { timeout: 60_000 }, async (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'crawl-access-test-'));
   const write = (name: string, value: unknown) => {
     fs.mkdirSync(path.dirname(path.join(root, '.data', name)), { recursive: true });
@@ -19,13 +19,23 @@ test('巡回の結果を読める人：会員が始めたものは本人だけ�
   const ids = ['mine', 'other'];
   write('auth/users.json', ids.map((id) => ({ id, email: `${id}@example.com`, name: id, provider: 'LOCAL', role: 'MEMBER', emailVerified: true, createdAt })));
   write('auth/sessions.json', ids.map((id) => ({ token: hashToken(`${id}-session`), userId: id, expiresAt: Date.now() + 3_600_000, createdAt })));
-  const crawl = (id: string, ownerId?: string | null) => write(`crawls/${id}.json`, {
-    ownerId, session: { id, targetUrl: 'https://example.com/', rootDomain: 'example.com', status: 'completed', totalPages: 0, maxPages: 10, crawledPages: 0, brokenLinksCount: 0, orphanPagesCount: 0, avgDepth: 0, startedAt: createdAt },
+  const crawl = (id: string, ownerId?: string | null, status = 'completed') => write(`crawls/${id}.json`, {
+    ownerId, session: { id, targetUrl: 'https://example.com/', rootDomain: 'example.com', status, totalPages: 0, maxPages: 10, crawledPages: 0, brokenLinksCount: 0, orphanPagesCount: 0, avgDepth: 0, startedAt: createdAt },
     nodes: [], edges: [], brokenLinks: [],
   });
   crawl('crawl_member', 'mine');
   crawl('crawl_guest', null);
   crawl('crawl_before');
+  crawl('crawl_running', 'mine', 'running');
+  const audit = (id: string, _ownerId?: string | null) => write(`audits/${id}.json`, {
+    _ownerId, id, url: 'https://example.com/', timestamp: createdAt, overallScore: 50, scores: { seo: 50, meta: 50, performance: 50, aeo_llmo: 50 }, metrics: [],
+  });
+  audit('audit_1_member', 'mine');
+  audit('audit_1_guest', null);
+  audit('audit_1_history');
+  audit('audit_1_before');
+  write('projects/proj_1.json', { id: 'proj_1', userId: 'mine', name: 'x', targetUrl: 'https://example.com/', createdAt, updatedAt: createdAt });
+  write('project-history/proj_1.json', [{ id: 'h1', projectId: 'proj_1', auditId: 'audit_1_history', createdAt }]);
 
   const port = await new Promise<number>((resolve) => {
     const server = net.createServer().listen(0, '127.0.0.1', () => {
@@ -77,13 +87,31 @@ test('巡回の結果を読める人：会員が始めたものは本人だけ�
     }
   };
 
+  const checkAudit = async (id: string, allowed: (string | undefined)[]) => {
+    for (const user of readers) {
+      for (const suffix of ['', '/pdf']) {
+        const res = await get(`/api/v1/audit/results/${id}${suffix}`, user);
+        const body = await res.text();
+        assert.equal(res.status, allowed.includes(user) ? 200 : 404, `${id}${suffix} ${user}`);
+        assert.doesNotMatch(body, /ownerId/);
+        if (res.status === 404) assert.equal(body, await (await get(`/api/v1/audit/results/audit_1_unknown${suffix}`, user)).text());
+      }
+    }
+  };
+
   await start();
   const member = await crawlAs('mine');
   const guest = await crawlAs();
   const checkAll = async () => {
-    for (const id of ['crawl_member', member]) await check(id, ['mine']);
+    for (const id of ['crawl_member', 'crawl_running', member]) await check(id, ['mine']);
     for (const id of ['crawl_guest', guest]) await check(id, readers);
     for (const id of ['crawl_before', 'crawl_unknown']) await check(id, []);
+    for (const id of ['audit_1_member', 'audit_1_history']) await checkAudit(id, ['mine']);
+    await checkAudit('audit_1_guest', readers);
+    for (const id of ['audit_1_before', 'audit_1_unknown']) await checkAudit(id, []);
+    // 無い番号は、URL を付けて開いても作らない
+    for (const user of readers) assert.equal((await get(`/api/v1/audit/results/audit_1_unknown?url=${encodeURIComponent(base)}`, user)).status, 404);
+    assert.ok(!fs.existsSync(path.join(root, '.data', 'audits', 'audit_1_unknown.json')));
   };
   await checkAll();
 

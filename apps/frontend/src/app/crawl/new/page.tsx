@@ -159,6 +159,10 @@ export default function CrawlNewPage() {
             </p>
           </div>
 
+          <p className="text-xs leading-5 text-slate-400">
+            ログインせずに始めたクロールの結果は、結果のURLを知っている人も見られます。
+          </p>
+
           <button
             type="submit"
             disabled={isStarting || !url}

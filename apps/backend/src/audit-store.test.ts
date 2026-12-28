@@ -53,11 +53,16 @@ test('owner information is never included in returned results', () => {
 });
 
 test('anonymous results stay readable by anyone who has the link', () => {
-  const store = createAuditStore({ dir: tempDir() });
+  const dir = tempDir();
+  const store = createAuditStore({ dir });
   const id = generateAuditId();
   store.save(sampleAudit(id), undefined);
   assert.ok(store.readForUser(id, undefined));
   assert.ok(store.readForUser(id, 'user_any'));
+
+  const reloaded = createAuditStore({ dir });
+  assert.ok(reloaded.readForUser(id, undefined));
+  assert.equal('_ownerId' in reloaded.readForUser(id, undefined)!, false);
 });
 
 test('ownership survives a restart (reload from disk)', () => {
@@ -82,17 +87,17 @@ test('legacy results without stored owner fall back to the project history owner
     findLegacyOwner: (auditId) => (auditId === ownedLegacy ? 'user_owner' : undefined),
   });
 
-  // 既存の共有 URL: 所有者の結果は本人だけ、未ログインで作られた結果は従来どおり開ける
+  // 所有者の記録が無い結果: 履歴から分かれば本人だけ、分からなければ表示しない
   assert.ok(store.readForUser(ownedLegacy, 'user_owner'));
   assert.equal(store.readForUser(ownedLegacy, 'user_other'), null);
   assert.equal(store.readForUser(ownedLegacy, undefined), null);
-  assert.ok(store.readForUser(anonymousLegacy, undefined));
+  for (const user of [undefined, 'user_owner']) assert.equal(store.readForUser(anonymousLegacy, user), null);
 
   // プロジェクトを消して所有者を引けなくなっても、再起動のあとに公開されない
   const restarted = createAuditStore({ dir, findLegacyOwner: () => undefined });
   assert.ok(restarted.readForUser(ownedLegacy, 'user_owner'));
   assert.equal(restarted.readForUser(ownedLegacy, undefined), null);
-  assert.ok(restarted.readForUser(anonymousLegacy, undefined));
+  assert.equal(restarted.readForUser(anonymousLegacy, undefined), null);
 });
 
 test('a result evicted from memory is still checked against its owner on disk', () => {

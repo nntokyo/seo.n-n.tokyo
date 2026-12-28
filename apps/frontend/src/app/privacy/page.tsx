@@ -15,7 +15,7 @@ export default function PrivacyPage() {
       <article className="mx-auto max-w-3xl rounded-2xl border border-white/10 bg-[#0F1623]/90 p-6 shadow-2xl sm:p-10">
         <Link href="/" className="text-sm text-cyan-400 hover:text-cyan-300">← SEO Analyzer 総合診断へ戻る</Link>
         <h1 className="mt-8 text-3xl font-bold text-white">プライバシーポリシー</h1>
-        <p className="mt-3 text-xs text-slate-500">制定日: 2026年9月15日 / 改定日: 2026年12月25日</p>
+        <p className="mt-3 text-xs text-slate-500">制定日: 2026年9月15日 / 改定日: 2026年12月29日</p>
         <div className="mt-8 space-y-8 text-sm leading-7 text-slate-300">
           <section>
             <h2 className="text-xl font-semibold text-white">取得する情報</h2>
@@ -33,6 +33,18 @@ export default function PrivacyPage() {
             <h2 className="text-xl font-semibold text-white">広告</h2>
             <p className="mt-3">
               本サイトは、現在、広告を表示していません。
+            </p>
+          </section>
+          <section>
+            <h2 className="text-xl font-semibold text-white">会員登録</h2>
+            <p className="mt-3">
+              メールアドレスで会員登録すると、メールアドレス、名前またはニックネーム（任意）、パスワード（元に戻せない形に変換して保存します）を受け取り、会員登録、本人の確認、ログインに使用します。登録とメールアドレスの確認のため、確認のコードをメールで送ります。
+            </p>
+            <p className="mt-3">
+              会員登録や利用の際に、18歳以上であることを確認した日時と、確認の文の版を記録します。年齢や生年月日はお聞きしません。
+            </p>
+            <p className="mt-3">
+              退会をご希望の方は、<a className="text-cyan-400 hover:text-cyan-300" href="https://n-n.tokyo/contact" target="_blank" rel="noopener noreferrer">お問い合わせフォーム</a>からご連絡ください。ご本人であることを確かめたうえで、会員登録の情報と、登録したプロジェクトの情報（プロジェクトの診断の履歴と、ログインして実行した診断・巡回の結果を含みます）を削除します。ログインせずに実行した結果と、どなたが実行したか記録の無い結果は、退会だけでは削除されません。ほかの会員がチームに登録した、ご本人のお名前とメールアドレスも、退会だけでは削除されません。削除をご希望の場合は、その旨を（結果については、結果のURLもあわせて）お知らせください。障害に備えたバックアップには、削除したあとも一定の期間、情報が残ることがあります。
             </p>
           </section>
           <section>
@@ -70,9 +82,7 @@ export default function PrivacyPage() {
           <section>
             <h2 className="text-xl font-semibold text-white">保管・安全管理・問い合わせ</h2>
             <p className="mt-3">
-              取得情報は利用目的に必要な期間だけ保管し、合理的な安全管理措置を講じます。開示、訂正、削除等の相談や本ポリシーへの問い合わせは
-              <a className="ml-1 text-cyan-400 hover:text-cyan-300" href="https://github.com/nntokyo/seo.n-n.tokyo/issues" target="_blank" rel="noreferrer">GitHub Issues</a>
-              へお寄せください。
+              取得情報は利用目的に必要な期間だけ保管し、合理的な安全管理措置を講じます。開示、訂正、削除、退会などのご相談や、本ポリシーへのお問い合わせは、<a className="text-cyan-400 hover:text-cyan-300" href="https://n-n.tokyo/contact" target="_blank" rel="noopener noreferrer">お問い合わせフォーム</a>からご連絡ください。フォームは合同会社N.N. のサイトにあります。
             </p>
           </section>
           <section className="border-t border-white/10 pt-6 text-xs text-slate-500">
