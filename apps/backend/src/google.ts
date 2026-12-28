@@ -884,6 +884,8 @@ export async function getGoogleHubData(
     gscSiteUrl?: string;
     ga4PropertyId?: string;
     isSuperAdmin?: boolean;
+    /** 18歳以上の確認を済ませた会員か。Gemini API は、確認の済んだ会員の分だけ呼ぶ */
+    geminiAllowed?: boolean;
     /** 共用の鍵を使う直前に呼ぶ。上限に達していれば false */
     allowSystemApiKey?: () => boolean;
   }
@@ -931,7 +933,9 @@ export async function getGoogleHubData(
 
   // Gemini改善案の生成 (PSI/GSCの取得結果を入力)
   let gemini: GeminiProposalData | null = null;
+  const hasGeminiKey = Boolean(options?.customGeminiKey || options?.isSuperAdmin);
   try {
+    if (hasGeminiKey && !options?.geminiAllowed) throw new Error('Geminiの改善案を使うには、アカウント設定の画面を開いて、18歳以上の確認をしてください');
     gemini = await generateGeminiProposals(targetUrl, psi, gsc, options?.customGeminiKey, options?.isSuperAdmin);
   } catch (err: any) {
     errors.gemini = err.message || 'Gemini改善案の生成に失敗しました';

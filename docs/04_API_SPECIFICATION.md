@@ -29,7 +29,7 @@ flowchart LR
 |---|---|---|---|
 | `POST` | `/api/v1/audit/quick` | 単一URL即時診断開始（Job発行） | 任意 (Rate Limit有) |
 | `GET` | `/sse/audit/:jobId` | SSEリアルタイム診断進捗ストリーミング | 不要 |
-| `GET` | `/api/v1/audit/results/:id` | 診断総合スコア・全課題サマリー取得 | 任意 |
+| `GET` | `/api/v1/audit/results/:id` | 診断総合スコア・全課題サマリー取得。会員の結果は本人だけが読める（ほかの人と、持ち主の記録が無い前の結果は404） | 任意 |
 | `GET` | `/api/v1/audit/:id/meta-defects`| **メタタグ不具合・重複・文字化け詳細一覧** | 任意 |
 | `GET` | `/api/v1/audit/:id/dom-diff` | **Raw HTML vs Rendered DOM 差分解析結果** | 任意 |
 | `GET` | `/api/v1/audit/:id/ai-preview` | **Google AI Overviews / Perplexity プレビュー再現** | 任意 |
@@ -38,15 +38,15 @@ flowchart LR
 ### ② ディープクロール & リンクグラフ (Crawler & Graph)
 | メソッド | パス | 説明 | 認証 |
 |---|---|---|---|
-| `POST` | `/api/v1/crawl/start` | サイト全体ディープクロールセッションの開始 | 必須 |
-| `POST` | `/api/v1/crawl/:sessionId/pause` | クロールの一時停止（チェックポイント保存） | 必須 |
-| `POST` | `/api/v1/crawl/:sessionId/resume`| 中断されたクロールセッションの再開 | 必須 |
-| `GET` | `/sse/crawl/:sessionId` | クロール進捗リアルタイムストリーム。この行から下の`clusters`までの入口は、会員が始めた結果なら本人だけが読める（ほかの人と、始めた人の記録が無い前の結果は404） | 必須 |
-| `GET` | `/api/v1/crawl/:sessionId/status`| 巡回進捗・処理ページ数・404件数 | 必須 |
-| `GET` | `/api/v1/crawl/:sessionId/graph` | **D3.js用 内部リンク有向グラフ (Nodes / Edges)** | 必須 |
-| `GET` | `/api/v1/crawl/:sessionId/broken`| リンク切れ（404/500）およびリンク元一覧 | 必須 |
-| `GET` | `/api/v1/crawl/:sessionId/tree`  | サイト構造階層ツリー (階層別URL一覧) | 必須 |
-| `GET` | `/api/v1/crawl/:sessionId/clusters`| トピッククラスター分析 & 内部リンク構造サマリー | 必須 |
+| `POST` | `/api/v1/crawl/start` | サイト全体ディープクロールセッションの開始 | 任意 |
+| `POST` | `/api/v1/crawl/:sessionId/pause` | クロールの一時停止（チェックポイント保存） | 任意 |
+| `POST` | `/api/v1/crawl/:sessionId/resume`| 中断されたクロールセッションの再開 | 任意 |
+| `GET` | `/sse/crawl/:sessionId` | クロール進捗リアルタイムストリーム。この行から下の`clusters`までの入口は、会員が始めた結果なら本人だけが読める（ほかの人と、始めた人の記録が無い前の結果は404） | 任意 |
+| `GET` | `/api/v1/crawl/:sessionId/status`| 巡回進捗・処理ページ数・404件数 | 任意 |
+| `GET` | `/api/v1/crawl/:sessionId/graph` | **D3.js用 内部リンク有向グラフ (Nodes / Edges)** | 任意 |
+| `GET` | `/api/v1/crawl/:sessionId/broken`| リンク切れ（404/500）およびリンク元一覧 | 任意 |
+| `GET` | `/api/v1/crawl/:sessionId/tree`  | サイト構造階層ツリー (階層別URL一覧) | 任意 |
+| `GET` | `/api/v1/crawl/:sessionId/clusters`| トピッククラスター分析 & 内部リンク構造サマリー | 任意 |
 | `POST` | `/api/v1/crawl/links` | **単一URLからの即時内部リンク抽出 & クラスター解析** | 任意 |
 
 ### ③ プロジェクト管理 & 履歴差分 (Projects & Time-Travel Diff)
@@ -100,10 +100,14 @@ flowchart LR
 ### ⑦ ユーザー認証 & セッション (Authentication & Users)
 | メソッド | パス | 説明 | 認証 |
 |---|---|---|---|
-| `POST` | `/api/v1/auth/register` | メール＋パスワードによる新規ユーザー登録（認証コード発行） | 不要 |
+| `POST` | `/api/v1/auth/register` | メール＋パスワードによる新規ユーザー登録（認証コード発行）。`ageConfirmed: true`（18歳以上の確認）が無ければ400 | 不要 |
 | `POST` | `/api/v1/auth/login` | メール＋パスワードによるログイン認証（1つの接続元から10分に30回まで。超えると429） | 不要 |
 | `GET` | `/api/v1/auth/google/url` | Googleログイン用OAuth認証URL発行 | 不要 |
 | `POST` | `/api/v1/auth/google/callback` | Googleログイン認証コード検証 & ログイン完了（自動認証済） | 不要 |
+| `POST` | `/api/v1/auth/google/signup` | Googleで初めてログインした人の登録。コールバックが預かった情報（10分、1回だけ）と`ageConfirmed: true`で登録する | 不要（預かりのCookie） |
+| `GET` | `/api/v1/auth/google/signup` | 預かった情報のメールアドレスだけを返す（登録の画面に出す） | 不要（預かりのCookie） |
+| `DELETE` | `/api/v1/auth/google/signup` | 登録をやめて、預かった情報を消す | 不要（預かりのCookie） |
+| `POST` | `/api/v1/auth/confirm-age` | 登録済みの会員の18歳以上の確認。日時と文の版だけを残す | **必須 (Bearer/Cookie)** |
 | `GET` | `/api/v1/auth/me` | 現在のログインユーザー情報（認証状態・権限）取得 | 必須 (Bearer/Cookie) |
 | `PUT` | `/api/v1/auth/profile` | アカウントプロファイル（表示名）更新 | **必須 (Bearer/Cookie)** |
 | `PUT` | `/api/v1/auth/email` | メールアドレス変更申請（新しいアドレスへ認証コードを送信。確認が済むまで元のアドレスと認証済みの状態を残す） | **必須 (Bearer/Cookie)** |

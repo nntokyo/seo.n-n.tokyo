@@ -1,5 +1,6 @@
 import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify';
 import cors from '@fastify/cors';
+import { GOOGLE_SIGNUP_TTL_MS, googleSignupEmail, holdGoogleSignup, takeGoogleSignup } from './google-signup.js';
 import { removeLeftoverTemporaries } from './data-file.js';
 import { alignDataPermissions } from './data-permissions.js';
 import { analyzeHtml } from './analyzer.js';
@@ -61,6 +62,9 @@ import {
   registerWithPassword,
   loginWithPassword,
   loginOrCreateWithGoogle,
+  AgeConfirmationRequiredError,
+  AgeConfirmationNotSavedError,
+  confirmAge,
   verifySessionToken,
   logoutSession,
   updateUserProfile,
@@ -79,6 +83,7 @@ import {
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { backendPort } from './backend-port.js';
 import { safeFetchUrl, safeFetchUrlWithMetadata } from './url-security.js';
 import { clientKey, createRateLimiter, type RateLimit } from './rate-limit.js';
 import { tokenFromAuthorizationHeader, tokenFromCookieHeader } from './request-auth.js';
@@ -191,6 +196,10 @@ async function main() {
   };
   const googleSessionId = (request: any): string | undefined => readCookie(request, 'google_session_id');
   const secureCookie = process.env.NODE_ENV === 'production' ? '; Secure' : '';
+  const authCookie = (token: string) =>
+    `seo_auth_token=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax${secureCookie}; Max-Age=${30 * 24 * 3600}`;
+  const googleSignupCookie = (value: string, maxAge: number) =>
+    `google_signup=${value}; Path=/api/v1/auth/google/signup; HttpOnly; SameSite=Lax${secureCookie}; Max-Age=${maxAge}`;
   const sendWebhook = async (rawUrl: string, payload: unknown): Promise<Response> => {
     const parsed = new URL(rawUrl);
     if (parsed.protocol !== 'https:') throw new Error('Webhook URLはHTTPSで指定してください');
@@ -313,57 +322,9 @@ async function main() {
   // 診断結果詳細取得エンドポイント (自動リカバリー対応)
   fastify.get('/api/v1/audit/results/:id', async (request, reply) => {
     const { id } = request.params as { id: string };
-    const query = request.query as { url?: string };
-    if (!isValidAuditId(id)) {
-      return reply.status(404).send({ error: 'Audit result not found or expired' });
-    }
-    const readerId = auditReaderId(request);
-
-    // 他人の結果は存在を明かさず 404 にする
-    if (auditStore.has(id)) {
-      const owned = auditStore.readForUser(id, readerId);
-      if (!owned) return reply.status(404).send({ error: 'Audit result not found or expired' });
-      return owned;
-    }
-
-    // クエリパラメータに url がある場合、見つからなければその場で即時診断して復元
-    // (他人のプロジェクト履歴にある ID は復元させない)
-    const historyOwner = findAuditOwnerUserId(id);
-    if (query.url && (!historyOwner || historyOwner === readerId)) {
-      await limitFetch(request, reply);
-      if (reply.sent) return reply;
-      let targetUrl = query.url.trim();
-      if (!targetUrl.startsWith('http://') && !targetUrl.startsWith('https://')) {
-        targetUrl = `https://${targetUrl}`;
-      }
-      try {
-        const startTime = Date.now();
-        const [response, sitemapOutcome] = await Promise.all([
-          safeFetchUrl(targetUrl, {
-            headers: {
-              'User-Agent': 'Mozilla/5.0 (compatible; SEOAnalyzerBot/2.0; +https://seo.n-n.tokyo/bot)',
-              'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-            },
-            signal: AbortSignal.timeout(12000),
-          }),
-          checkSitemap(targetUrl).catch((err) => {
-            fastify.log.warn({ err }, 'Sitemap check failed in recovery');
-            return undefined;
-          }),
-        ]);
-        const responseTimeMs = Date.now() - startTime;
-        const html = await response.text();
-        const result = await evaluateAuditWithJev(
-          analyzeHtml(targetUrl, html, responseTimeMs, response.status, headerRecord(response), sitemapOutcome),
-        );
-        result.id = id; // 要求されたIDで保存
-        return auditStore.save(result, readerId);
-      } catch (err: any) {
-        fastify.log.error(err);
-      }
-    }
-
-    return reply.status(404).send({ error: 'Audit result not found or expired' });
+    // 他人の結果は存在を明かさず 404 にする。無い番号で診断をやり直さない（消した結果が、同じ番号で戻らないように）
+    const audit = isValidAuditId(id) ? auditStore.readForUser(id, auditReaderId(request)) : undefined;
+    return audit ?? reply.status(404).send({ error: 'Audit result not found or expired' });
   });
 
   fastify.get('/api/v1/audit/results/:id/pdf', async (request, reply) => {
@@ -585,15 +546,23 @@ ${linksSection}
         if (!session.email || !session.googleId) {
           return reply.redirect('/login?error=google_profile_missing');
         }
-        const authRes = loginOrCreateWithGoogle({
+        const profile = {
           googleId: session.googleId,
           email: session.email,
           name: session.name || session.email.split('@')[0],
           picture: session.picture,
-        });
-        return reply
-          .header('Set-Cookie', `seo_auth_token=${encodeURIComponent(authRes.token)}; Path=/; HttpOnly; SameSite=Lax${secureCookie}; Max-Age=${30 * 24 * 3600}`)
-          .redirect('/login?google_login=success');
+        };
+        try {
+          const authRes = loginOrCreateWithGoogle(profile);
+          return reply.header('Set-Cookie', authCookie(authRes.token)).redirect('/login?google_login=success');
+        } catch (err) {
+          if (!(err instanceof AgeConfirmationRequiredError)) throw err;
+          // 初めての人。18歳以上の確認をしてから登録する
+          const signup = holdGoogleSignup(profile);
+          return reply
+            .header('Set-Cookie', googleSignupCookie(signup, GOOGLE_SIGNUP_TTL_MS / 1000))
+            .redirect('/login?google_signup=confirm');
+        }
       }
       return reply
         .header('Set-Cookie', `google_session_id=${encodeURIComponent(session.sessionId)}; Path=/; HttpOnly; SameSite=Lax${secureCookie}; Max-Age=${GOOGLE_SESSION_TTL_MS / 1000}`)
@@ -673,6 +642,7 @@ ${linksSection}
         gscSiteUrl,
         ga4PropertyId,
         isSuperAdmin,
+        geminiAllowed: Boolean(user?.ageConfirmed),
         allowSystemApiKey: () => takeSharedKey(request.ip),
       });
       return hubData;
@@ -1156,7 +1126,7 @@ ${linksSection}
 
   // メール＋パスワード新規登録
   fastify.post('/api/v1/auth/register', { onRequest: limitMail() }, async (request, reply) => {
-    const body = (request.body || {}) as { email?: string; password?: string; name?: string };
+    const body = (request.body || {}) as { email?: string; password?: string; name?: string; ageConfirmed?: boolean };
     if (!body.email || !body.password) {
       return reply.status(400).send({ error: 'メールアドレスとパスワードは必須です' });
     }
@@ -1165,6 +1135,7 @@ ${linksSection}
         email: body.email,
         password: body.password,
         name: body.name,
+        ageConfirmed: body.ageConfirmed === true,
       });
       if (authRes.verificationCode) {
         try {
@@ -1176,10 +1147,10 @@ ${linksSection}
       }
       const { verificationCode: _verificationCode, ...publicAuthRes } = authRes;
       return reply
-        .header('Set-Cookie', `seo_auth_token=${encodeURIComponent(authRes.token)}; Path=/; HttpOnly; SameSite=Lax${secureCookie}; Max-Age=${30 * 24 * 3600}`)
+        .header('Set-Cookie', authCookie(authRes.token))
         .send(publicAuthRes);
     } catch (err: any) {
-      return reply.status(400).send({ error: err.message });
+      return reply.status(err instanceof AgeConfirmationNotSavedError ? 500 : 400).send({ error: err.message });
     }
   });
 
@@ -1195,7 +1166,7 @@ ${linksSection}
         password: body.password,
       });
       return reply
-        .header('Set-Cookie', `seo_auth_token=${encodeURIComponent(authRes.token)}; Path=/; HttpOnly; SameSite=Lax${secureCookie}; Max-Age=${30 * 24 * 3600}`)
+        .header('Set-Cookie', authCookie(authRes.token))
         .send(authRes);
     } catch (err: any) {
       return reply.status(401).send({ error: err.message });
@@ -1214,6 +1185,50 @@ ${linksSection}
   // Googleログイン コールバック検証
   fastify.post('/api/v1/auth/google/callback', async (_request, reply) => {
     return reply.status(410).send({ error: 'Google OAuthコールバックは共通の安全なエンドポイントへ移行しました' });
+  });
+
+  // Googleログインの初めての人の登録 (18歳以上の確認の後)
+  fastify.post('/api/v1/auth/google/signup', { onRequest: limitLogin }, async (request, reply) => {
+    const { ageConfirmed } = (request.body || {}) as { ageConfirmed?: boolean };
+    // 欄を付け忘れただけの人が、Google のログインからやり直さなくて済むように、預かった情報を使う前に確かめる
+    if (ageConfirmed !== true) return reply.status(400).send({ error: new AgeConfirmationRequiredError().message });
+    const profile = takeGoogleSignup(readCookie(request, 'google_signup'));
+    if (!profile) return reply.status(400).send({ error: '時間がたったため、もう一度Googleでログインしてください' });
+    try {
+      const authRes = loginOrCreateWithGoogle(profile, true);
+      return reply
+        .header('Set-Cookie', [authCookie(authRes.token), googleSignupCookie('', 0)])
+        .send({ user: authRes.user });
+    } catch (err: any) {
+      return reply.status(err instanceof AgeConfirmationNotSavedError ? 500 : 400).send({ error: err.message });
+    }
+  });
+
+  // どの Google アカウントで登録するかを、画面で確かめるため
+  fastify.get('/api/v1/auth/google/signup', async (request, reply) => {
+    reply.header('Cache-Control', 'no-store');
+    const email = googleSignupEmail(readCookie(request, 'google_signup'));
+    if (!email) return reply.status(404).send({ error: '時間がたったため、もう一度Googleでログインしてください' });
+    return { email };
+  });
+
+  // 登録をやめる
+  fastify.delete('/api/v1/auth/google/signup', async (request, reply) => {
+    takeGoogleSignup(readCookie(request, 'google_signup'));
+    return reply.header('Set-Cookie', googleSignupCookie('', 0)).send({ success: true });
+  });
+
+  // 登録済みの会員の、18歳以上の確認
+  fastify.post('/api/v1/auth/confirm-age', async (request, reply) => {
+    const user = currentUser(request);
+    if (!user) return reply.status(401).send({ error: 'ログインが必要です' });
+    const { ageConfirmed } = (request.body || {}) as { ageConfirmed?: boolean };
+    if (ageConfirmed !== true) return reply.status(400).send({ error: new AgeConfirmationRequiredError().message });
+    try {
+      return { user: confirmAge(user.id) };
+    } catch (err: any) {
+      return reply.status(500).send({ error: err.message });
+    }
   });
 
   // ログイン中ユーザー情報照会
@@ -1493,7 +1508,7 @@ ${linksSection}
   const alertTimer = setInterval(runAlertMonitor, Number(process.env.ALERT_MONITOR_INTERVAL_MS || 15 * 60 * 1000));
   alertTimer.unref();
 
-  const port = Number(process.env.BACKEND_PORT || (process.env.PORT && process.env.PORT !== '5600' ? process.env.PORT : 5601));
+  const port = backendPort();
   const host = process.env.HOST || '127.0.0.1';
 
   try {

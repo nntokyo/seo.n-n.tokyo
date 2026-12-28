@@ -760,6 +760,8 @@ export interface AuthUser {
   avatarUrl?: string;
   emailVerified: boolean;
   createdAt: string;
+  /** 18歳以上であることの確認を済ませたか */
+  ageConfirmed: boolean;
   /** 確認コードの入力を待っている、変更先のメールアドレス（本人の照会だけに入る） */
   pendingEmail?: string;
 }
@@ -773,6 +775,8 @@ export interface RegisterRequest {
   email: string;
   password: string;
   name?: string;
+  /** 18歳以上であることの確認。true でなければ登録できない */
+  ageConfirmed: boolean;
 }
 
 export interface LoginRequest {

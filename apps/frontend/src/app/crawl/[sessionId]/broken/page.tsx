@@ -20,13 +20,15 @@ export default function CrawlBrokenPage() {
   const sessionId = params.sessionId as string;
 
   const [data, setData] = useState<CrawlBrokenResponse | null>(null);
+  const [failed, setFailed] = useState(false);
   const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
 
   useEffect(() => {
     if (!sessionId) return;
     fetch(`/api/v1/crawl/${sessionId}/broken`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then((res) => setData(res));
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+      .then(setData)
+      .catch(() => setFailed(true));
   }, [sessionId]);
 
   const copyUrl = (text: string, idx: number) => {
@@ -138,6 +140,10 @@ export default function CrawlBrokenPage() {
               ))}
             </div>
           </div>
+        ) : !data ? (
+          <p role={failed ? 'alert' : 'status'} className="p-12 text-center text-sm text-slate-300">
+            {failed ? '結果を読み込めませんでした。時間をおいて、もう一度開いてください。' : '読み込み中...'}
+          </p>
         ) : (
           <div className="p-12 rounded-3xl border border-white/[0.08] bg-[#0F1623] text-center space-y-3">
             <div className="w-12 h-12 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center mx-auto text-emerald-400">

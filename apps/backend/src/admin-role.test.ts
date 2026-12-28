@@ -20,37 +20,37 @@ test.after(() => fs.rmSync(root, { recursive: true, force: true }));
 test.beforeEach(() => { process.env.ADMIN_EMAILS = ' Boss@example.com, '; });
 
 const password = 'long-enough-password';
-const google = (googleId: string, email: string) => auth.loginOrCreateWithGoogle({ googleId, email, name: googleId });
+const google = (googleId: string, email: string) => auth.loginOrCreateWithGoogle({ googleId, email, name: googleId }, true);
 const find = (id: string) => auth.listAllUsers().find((u) => u.id === id)!;
 
 test('一覧が空でも、最初に登録した人は管理者にならない', () => {
-  const local = auth.registerWithPassword({ email: 'first@example.com', password });
+  const local = auth.registerWithPassword({ email: 'first@example.com', password, ageConfirmed: true });
   assert.equal(local.user.role, 'MEMBER');
   assert.equal(local.user.emailVerified, false);
   assert.ok(local.verificationCode);
   auth.rollbackRegistration(local.user.id, local.token);
   assert.equal(auth.listAllUsers().length, 0);
-  assert.equal(auth.loginOrCreateWithGoogle({ googleId: 'g-first', email: 'first@example.com', name: 'first' }).user.role, 'MEMBER');
+  assert.equal(auth.loginOrCreateWithGoogle({ googleId: 'g-first', email: 'first@example.com', name: 'first' }, true).user.role, 'MEMBER');
 });
 
 test('ADMIN_EMAILS のアドレスは、確認が済むまで管理者にならない', () => {
-  const res = auth.registerWithPassword({ email: 'boss@example.com', password });
+  const res = auth.registerWithPassword({ email: 'boss@example.com', password, ageConfirmed: true });
   assert.equal(res.user.role, 'MEMBER');
   assert.equal(auth.loginWithPassword({ email: 'boss@example.com', password }).user.role, 'MEMBER');
   assert.equal(auth.verifyEmailCode(res.user.id, res.verificationCode!).role, 'ADMIN');
-  const other = auth.registerWithPassword({ email: 'other@example.com', password });
+  const other = auth.registerWithPassword({ email: 'other@example.com', password, ageConfirmed: true });
   assert.equal(auth.verifyEmailCode(other.user.id, other.verificationCode!).role, 'MEMBER');
 });
 
 test('ADMIN_EMAILS が空なら、誰も管理者にならない', () => {
   process.env.ADMIN_EMAILS = '';
-  assert.equal(auth.loginOrCreateWithGoogle({ googleId: 'g-empty', email: 'empty@example.com', name: 'x' }).user.role, 'MEMBER');
+  assert.equal(auth.loginOrCreateWithGoogle({ googleId: 'g-empty', email: 'empty@example.com', name: 'x' }, true).user.role, 'MEMBER');
 });
 
 test('未確認のアドレスで先に登録した他人とは別の登録が、本人の Google ログインで作られる', () => {
   process.env.ADMIN_EMAILS = 'owner@example.com';
-  const squatter = auth.registerWithPassword({ email: 'owner@example.com', password });
-  const owner = auth.loginOrCreateWithGoogle({ googleId: 'g-owner', email: 'owner@example.com', name: 'owner' });
+  const squatter = auth.registerWithPassword({ email: 'owner@example.com', password, ageConfirmed: true });
+  const owner = auth.loginOrCreateWithGoogle({ googleId: 'g-owner', email: 'owner@example.com', name: 'owner' }, true);
   assert.equal(owner.user.role, 'ADMIN');
   assert.notEqual(owner.user.id, squatter.user.id);
   assert.deepEqual([find(squatter.user.id).email, find(squatter.user.id).role], ['', 'MEMBER']);
@@ -77,7 +77,7 @@ test('変更先のアドレスは、確認が済むまで自分のものにな�
 });
 
 test('アドレスを外された登録は、新しいアドレスを入れ直せる。空のアドレスには確認コードを作らない', () => {
-  const early = auth.registerWithPassword({ email: 'taken@example.com', password });
+  const early = auth.registerWithPassword({ email: 'taken@example.com', password, ageConfirmed: true });
   google('g-taken', 'taken@example.com');
   assert.throws(() => auth.resendVerificationCode(early.user.id), /登録されていません/);
   assert.throws(() => auth.loginWithPassword({ email: '', password }));
@@ -105,7 +105,7 @@ test('コードを作り直しても、別の登録から試しても、同じ�
     if (compared === 20) {
       // 上限のあとは、コードを作らない（メールも送らない）
       assert.throws(() => auth.changeUserEmail(id, 'target@example.com'), /上限/);
-      assert.throws(() => auth.registerWithPassword({ email: 'target@example.com', password }), /上限/);
+      assert.throws(() => auth.registerWithPassword({ email: 'target@example.com', password, ageConfirmed: true }), /上限/);
       continue;
     }
     const { verificationCode } = auth.changeUserEmail(id, 'target@example.com');
@@ -151,7 +151,7 @@ test('コードを送ったあとに、ほかの人が同じアドレスで登�
 
 test('変更の確認待ちの間も、元のアドレスでログインでき、再送は変更先に送る', (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
-  const local = auth.registerWithPassword({ email: 'before@example.com', password });
+  const local = auth.registerWithPassword({ email: 'before@example.com', password, ageConfirmed: true });
   auth.verifyEmailCode(local.user.id, local.verificationCode!);
   auth.changeUserEmail(local.user.id, 'after@example.com');
   assert.equal(auth.loginWithPassword({ email: 'before@example.com', password }).user.id, local.user.id);
@@ -165,7 +165,7 @@ test('変更の確認待ちの間も、元のアドレスでログインでき�
 });
 
 test('失敗の記録が上限からあふれても、会員のアドレスは止まったまま。知らないアドレスの古い記録は捨てる', () => {
-  auth.registerWithPassword({ email: 'member@example.com', password });
+  auth.registerWithPassword({ email: 'member@example.com', password, ageConfirmed: true });
   const fail = (email: string) => { try { auth.loginWithPassword({ email, password }); } catch (error) { return (error as Error).message; } };
   const wrong = () => { try { auth.loginWithPassword({ email: 'member@example.com', password: 'wrong-password' }); } catch (error) { return (error as Error).message; } };
   for (let i = 0; i < 5; i++) { fail('locked@example.com'); wrong(); }
@@ -181,7 +181,7 @@ test('失敗の記録が上限からあふれても、会員のアドレスは�
 test('変更先のコードは、いまのアドレスのコードと別に保存する。前の版が読む項目には入れない', () => {
   process.env.ADMIN_EMAILS = 'chair@example.com';
   const stored = (id: string) => JSON.parse(fs.readFileSync(path.join(root, '.data', 'auth', 'users.json'), 'utf8')).find((u: { id: string }) => u.id === id);
-  const { user, verificationCode } = auth.registerWithPassword({ email: 'chair@example.com', password });
+  const { user, verificationCode } = auth.registerWithPassword({ email: 'chair@example.com', password, ageConfirmed: true });
   assert.equal(stored(user.id).verificationCode, verificationCode);
   const change = auth.changeUserEmail(user.id, 'own@example.com');
   assert.equal(stored(user.id).verificationCode, undefined);
@@ -214,7 +214,7 @@ test('コードで確認した別のアドレスは、Google のログインの�
 
 test('Google の ID の一致を、メールアドレスの一致より先に見る。一覧の並びでは決まらない', () => {
   // メールが一致する人が、一覧で先に来る並び
-  const byEmail = auth.registerWithPassword({ email: 'order-b@example.com', password });
+  const byEmail = auth.registerWithPassword({ email: 'order-b@example.com', password, ageConfirmed: true });
   auth.verifyEmailCode(byEmail.user.id, byEmail.verificationCode!);
   const byId = google('g-order', 'order-a@example.com');
   assert.equal(google('g-order', 'order-b@example.com').user.id, byId.user.id);
@@ -228,7 +228,7 @@ test('確認済みで別の Google とつながっている人には、つなぎ
 });
 
 test('確認済みのパスワードの登録には、Google をつなぎ、パスワードも残す', () => {
-  const local = auth.registerWithPassword({ email: 'both@example.com', password });
+  const local = auth.registerWithPassword({ email: 'both@example.com', password, ageConfirmed: true });
   auth.verifyEmailCode(local.user.id, local.verificationCode!);
   assert.equal(google('g-both', 'both@example.com').user.id, local.user.id);
   assert.equal(auth.loginWithPassword({ email: 'both@example.com', password }).user.id, local.user.id);

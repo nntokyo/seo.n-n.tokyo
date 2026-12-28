@@ -15,7 +15,9 @@ try {
 const USERS_FILE = path.join(authDataDir, 'users.json');
 const SESSIONS_FILE = path.join(authDataDir, 'sessions.json');
 
-interface StoredUser extends Omit<AuthUser, 'pendingEmail'> {
+interface StoredUser extends Omit<AuthUser, 'pendingEmail' | 'ageConfirmed'> {
+  /** 18歳以上であることを確認した日時と、そのときの文の版。年齢や生年月日は聞かず、残さない */
+  ageConfirmation?: { at: string; version: string };
   passwordSalt?: string;
   passwordHash?: string;
   passwordAlgorithm?: 'scrypt-v1';
@@ -104,11 +106,14 @@ function loadAuthData() {
   } catch {}
 }
 
-function saveUsers() {
+/** 保存できたかを返す */
+function saveUsers(): boolean {
   try {
     writeDataFile(USERS_FILE, JSON.stringify(Array.from(usersMap.values()), null, 2));
+    return true;
   } catch (error) {
     console.error('ユーザーの一覧を保存できませんでした', (error as NodeJS.ErrnoException).code);
+    return false;
   }
 }
 
@@ -156,6 +161,52 @@ function migratePasswordHashIfNeeded(user: StoredUser, password: string) {
   user.passwordHash = hashPassword(password, salt);
   user.passwordAlgorithm = 'scrypt-v1';
   saveUsers();
+}
+
+/** 確認の文の版。文を変えたら変える */
+export const AGE_CONFIRMATION_VERSION = '2026-12-29';
+const newAgeConfirmation = () => ({ at: new Date().toISOString(), version: AGE_CONFIRMATION_VERSION });
+
+/** 確認の欄を付けずに登録しようとした */
+export class AgeConfirmationRequiredError extends Error {
+  constructor() {
+    super('18歳以上であることの確認が必要です');
+  }
+}
+
+/** 18歳以上の確認の記録を保存できなかった。確認も登録も、無かったことにしてある */
+export class AgeConfirmationNotSavedError extends Error {
+  constructor() {
+    super('確認の記録を保存できませんでした。時間をおいて、もう一度お試しください');
+  }
+}
+
+function toAuthUser(user: StoredUser): AuthUser {
+  return {
+    id: user.id,
+    email: user.email,
+    name: user.name,
+    provider: user.provider,
+    role: user.role,
+    avatarUrl: user.avatarUrl,
+    emailVerified: Boolean(user.emailVerified),
+    createdAt: user.createdAt,
+    ageConfirmed: Boolean(user.ageConfirmation),
+  };
+}
+
+/** 登録済みの会員が、18歳以上であることを確認した。2 回目からは最初の記録を残す */
+export function confirmAge(userId: string): AuthUser {
+  const user = usersMap.get(userId);
+  if (!user) throw new Error('ユーザーが見つかりません');
+  if (!user.ageConfirmation) {
+    user.ageConfirmation = newAgeConfirmation();
+    if (!saveUsers()) {
+      user.ageConfirmation = undefined;
+      throw new AgeConfirmationNotSavedError();
+    }
+  }
+  return { ...toAuthUser(user), pendingEmail: user.pendingChange?.email };
 }
 
 export function generateVerificationCode(): string {
@@ -266,16 +317,7 @@ function createSessionForUser(user: StoredUser): AuthTokenResponse {
 
   return {
     token,
-    user: {
-      id: user.id,
-      email: user.email,
-      name: user.name,
-      provider: user.provider,
-      role: user.role,
-      avatarUrl: user.avatarUrl,
-      emailVerified: Boolean(user.emailVerified),
-      createdAt: user.createdAt,
-    },
+    user: toAuthUser(user),
   };
 }
 
@@ -285,6 +327,7 @@ export function registerWithPassword(req: RegisterRequest): AuthTokenResponse & 
   if (!email || !req.password) {
     throw new Error('メールアドレスとパスワードは必須です');
   }
+  if (req.ageConfirmed !== true) throw new AgeConfirmationRequiredError();
   assertSingleEmail(email);
   if (req.password.length < 10) {
     throw new Error('パスワードは10文字以上で指定してください');
@@ -323,10 +366,14 @@ export function registerWithPassword(req: RegisterRequest): AuthTokenResponse & 
     verificationAttempts: 0,
     verificationLastSentAt: Date.now(),
     createdAt: new Date().toISOString(),
+    ageConfirmation: newAgeConfirmation(),
   };
 
   usersMap.set(userId, newUser);
-  saveUsers();
+  if (!saveUsers()) {
+    usersMap.delete(userId);
+    throw new AgeConfirmationNotSavedError();
+  }
 
   const sessionRes = createSessionForUser(newUser);
   return { ...sessionRes, verificationCode };
@@ -366,21 +413,27 @@ export function loginWithPassword(req: LoginRequest): AuthTokenResponse {
 }
 
 // 3. Google OAuth ログイン / アカウント作成 (OAuth IDトークンまたはプロファイルから)
+// 新しい登録になるのに ageConfirmed が無ければ、何も変えずに AgeConfirmationRequiredError を投げる
 export function loginOrCreateWithGoogle(googleUser: {
   googleId: string;
   email: string;
   name: string;
   picture?: string;
-}): AuthTokenResponse {
+}, ageConfirmed = false): AuthTokenResponse {
   const email = googleUser.email.trim().toLowerCase();
   // Google の ID の一致を先に見る。一覧の並びで相手が変わらないように、2 回に分けて探す
   const users = [...usersMap.values()];
   let found = users.find((u) => u.googleId === googleUser.googleId);
+  let restoreUnverified = () => {};
   if (!found) {
     found = users.find((u) => u.email.toLowerCase() === email);
     if (found && !found.emailVerified) {
       // 未確認のアドレスは、本人でない人が先に使った可能性がある。その登録を引き継ぐと、先の人のログイン・
       // API キー・プロジェクトを共有してしまう。アドレスだけを外し、本人には新しい登録を作る
+      if (!ageConfirmed) throw new AgeConfirmationRequiredError();
+      const unverified = found;
+      const before = { ...unverified };
+      restoreUnverified = () => { Object.assign(unverified, before); };
       found.email = '';
       clearVerification(found);
       found = undefined;
@@ -403,6 +456,8 @@ export function loginOrCreateWithGoogle(googleUser: {
     return createSessionForUser(found);
   }
 
+  if (!ageConfirmed) throw new AgeConfirmationRequiredError();
+
   // 新規Googleユーザー作成 (Googleは自動的に認証済み)
   const userId = `usr_goog_${Date.now().toString(36)}_${crypto.randomBytes(4).toString('hex')}`;
   const newUser: StoredUser = {
@@ -415,10 +470,15 @@ export function loginOrCreateWithGoogle(googleUser: {
     emailVerified: true,
     role: 'MEMBER',
     createdAt: new Date().toISOString(),
+    ageConfirmation: newAgeConfirmation(),
   };
 
   usersMap.set(userId, newUser);
-  saveUsers();
+  if (!saveUsers()) {
+    usersMap.delete(userId);
+    restoreUnverified();
+    throw new AgeConfirmationNotSavedError();
+  }
 
   return createSessionForUser(newUser);
 }
@@ -440,17 +500,7 @@ export function verifySessionToken(token?: string): AuthUser | null {
   const user = usersMap.get(session.userId);
   if (!user) return null;
 
-  return {
-    id: user.id,
-    email: user.email,
-    name: user.name,
-    provider: user.provider,
-    role: user.role,
-    avatarUrl: user.avatarUrl,
-    emailVerified: Boolean(user.emailVerified),
-    createdAt: user.createdAt,
-    pendingEmail: user.pendingChange?.email,
-  };
+  return { ...toAuthUser(user), pendingEmail: user.pendingChange?.email };
 }
 
 // 5. ログアウト
@@ -503,17 +553,7 @@ export function updateUserProfile(userId: string, updates: { name?: string }): A
   usersMap.set(userId, user);
   saveUsers();
 
-  return {
-    id: user.id,
-    email: user.email,
-    name: user.name,
-    provider: user.provider,
-    role: user.role,
-    avatarUrl: user.avatarUrl,
-    emailVerified: Boolean(user.emailVerified),
-    createdAt: user.createdAt,
-    pendingEmail: user.pendingChange?.email,
-  };
+  return { ...toAuthUser(user), pendingEmail: user.pendingChange?.email };
 }
 
 // 7. パスワード変更
@@ -580,16 +620,7 @@ export function verifyEmailCode(userId: string, code: string): AuthUser {
   }
 
   if (user.emailVerified && !user.pendingChange) {
-    return {
-      id: user.id,
-      email: user.email,
-      name: user.name,
-      provider: user.provider,
-      role: user.role,
-      avatarUrl: user.avatarUrl,
-      emailVerified: true,
-      createdAt: user.createdAt,
-    };
+    return toAuthUser(user);
   }
 
   const change = user.pendingChange;
@@ -627,16 +658,7 @@ export function verifyEmailCode(userId: string, code: string): AuthUser {
   usersMap.set(userId, user);
   saveUsers();
 
-  return {
-    id: user.id,
-    email: user.email,
-    name: user.name,
-    provider: user.provider,
-    role: user.role,
-    avatarUrl: user.avatarUrl,
-    emailVerified: true,
-    createdAt: user.createdAt,
-  };
+  return toAuthUser(user);
 }
 
 // 10. 認証コード再送信
@@ -683,16 +705,7 @@ export function verifiedEmailOf(userId: string): string | undefined {
 
 // 11. 全ユーザー一覧 (ADMIN専用)
 export function listAllUsers(): AuthUser[] {
-  return Array.from(usersMap.values()).map((u) => ({
-    id: u.id,
-    email: u.email,
-    name: u.name,
-    provider: u.provider,
-    role: u.role,
-    avatarUrl: u.avatarUrl,
-    emailVerified: Boolean(u.emailVerified),
-    createdAt: u.createdAt,
-  }));
+  return Array.from(usersMap.values()).map(toAuthUser);
 }
 
 // 12. ユーザー権限変更 (ADMIN専用)
@@ -706,14 +719,5 @@ export function updateUserRole(userId: string, role: 'ADMIN' | 'MEMBER'): AuthUs
   usersMap.set(userId, user);
   saveUsers();
 
-  return {
-    id: user.id,
-    email: user.email,
-    name: user.name,
-    provider: user.provider,
-    role: user.role,
-    avatarUrl: user.avatarUrl,
-    emailVerified: Boolean(user.emailVerified),
-    createdAt: user.createdAt,
-  };
+  return toAuthUser(user);
 }

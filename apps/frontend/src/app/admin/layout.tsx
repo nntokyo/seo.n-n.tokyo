@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { AgeConfirmGate } from '../../components/AgeConfirmGate';
 
 export const metadata: Metadata = {
   title: '管理者コンソール',
@@ -9,5 +10,5 @@ export const metadata: Metadata = {
 };
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
-  return <>{children}</>;
+  return <AgeConfirmGate>{children}</AgeConfirmGate>;
 }

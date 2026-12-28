@@ -151,15 +151,15 @@ test('登録・アドレスの変更・招待・通知先の入口で、1 件の
     const settings = await import('./settings.js');
     const password = 'password-for-test';
     const long = 'あ'.repeat(MAX_NAME_LENGTH + 1);
-    const { user } = auth.registerWithPassword({ email: ' Taro@Example.com ', password, name: '太郎' });
+    const { user } = auth.registerWithPassword({ email: ' Taro@Example.com ', password, name: '太郎', ageConfirmed: true });
     assert.equal(user.email, 'taro@example.com');
     for (const email of NOT_SINGLE) {
-      assert.throws(() => auth.registerWithPassword({ email, password }), Error, email);
+      assert.throws(() => auth.registerWithPassword({ email, password, ageConfirmed: true }), Error, email);
       assert.throws(() => auth.changeUserEmail(user.id, email), Error, email);
       assert.throws(() => settings.addTeamMember('owner', '花子', email, 'viewer'), Error, email);
       if (email) assert.throws(() => settings.saveAlertSettings('owner', { notificationEmail: email }), Error, email);
     }
-    assert.throws(() => auth.registerWithPassword({ email: 'b@example.com', password, name: long }));
+    assert.throws(() => auth.registerWithPassword({ email: 'b@example.com', password, name: long, ageConfirmed: true }));
     assert.throws(() => auth.updateUserProfile(user.id, { name: long }));
     for (const name of [long, { length: 1e9 }, 123]) assert.throws(() => settings.addTeamMember('owner', name as string, 'b@example.com', 'viewer'));
     assert.equal(auth.changeUserEmail(user.id, 'jiro@example.com').email, 'jiro@example.com');

@@ -18,7 +18,8 @@ export function generateAuditId(): string {
   return `audit_${Date.now().toString(36)}_${crypto.randomBytes(18).toString('base64url')}`;
 }
 
-type StoredAudit = FullAuditResult & { _ownerId?: string };
+// 実行した会員。ログインせずに実行したものは null。この項目ができる前の結果には無い
+type StoredAudit = FullAuditResult & { _ownerId?: string | null };
 
 function toPublic(stored: StoredAudit): FullAuditResult {
   const { _ownerId: _omit, ...audit } = stored;
@@ -119,18 +120,18 @@ export function createAuditStore(options: AuditStoreOptions) {
         // 大文字小文字だけ違う既存ファイルを上書きしない
         throw new Error('Audit id conflicts with an existing result');
       }
-      const stored: StoredAudit = ownerId ? { ...audit, _ownerId: ownerId } : { ...audit };
+      const stored: StoredAudit = { ...audit, _ownerId: ownerId ?? null };
       remember(audit.id, stored);
       persist(audit.id, stored);
       return toPublic(stored);
     },
 
-    /** 所有者付きの結果は本人のみ。所有者の無い (未ログインで作成した) 結果はリンクを知っていれば読める。 */
+    /** 所有者付きの結果は本人のみ。未ログインで作成した結果はリンクを知っていれば読める。所有者の記録が無い結果は表示しない。 */
     readForUser(id: string, userId: string | undefined): FullAuditResult | null {
       const stored = load(id);
       if (!stored) return null;
       const owner = ownerOf(id, stored);
-      if (owner && owner !== userId) return null;
+      if (owner ? owner !== userId : stored._ownerId !== null) return null;
       return toPublic(stored);
     },
 
