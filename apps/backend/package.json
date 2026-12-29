@@ -4,7 +4,7 @@
   "private": true,
   "main": "dist/server.js",
   "scripts": {
-    "build": "tsc",
+    "build": "tsc && node bundle-server.mjs",
     "start": "node dist/server.js",
     "dev": "tsx watch src/server.ts",
     "typecheck": "tsc --noEmit --pretty false",
@@ -23,6 +23,7 @@
     "@types/node": "^26.6.2",
     "@types/nodemailer": "8.0.2",
     "@types/pdfkit": "0.17.6",
+    "esbuild": "0.28.2",
     "prisma": "7.10.0",
     "tsx": "^4.23.15",
     "typescript": "^6.0.3"
