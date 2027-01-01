@@ -1,8 +1,11 @@
-import nodemailer from 'nodemailer';
+import nodemailer, { type SendMailOptions } from 'nodemailer';
 import fs from 'node:fs';
 import { escapeHtml, toMailName, toSingleEmail, toSingleLine } from './mail-values.js';
 
 const MAX_PROJECT_NAME_LENGTH = 100;
+
+// nodemailer が、途中で暗号化に切り替えたときに記録係へ渡す文。文が変わると mail-log.test.ts が落ちる
+const UPGRADED = 'Connection upgraded with STARTTLS';
 
 function transport() {
   const host = process.env.SMTP_HOST;
@@ -11,16 +14,36 @@ function transport() {
   if (!host || !user || !pass) {
     const sendmailPath = process.env.SENDMAIL_PATH || '/usr/sbin/sendmail';
     if (fs.existsSync(sendmailPath)) {
-      return nodemailer.createTransport({ sendmail: true, newline: 'unix', path: sendmailPath });
+      return {
+        mailer: nodemailer.createTransport({ sendmail: true, newline: 'unix', path: sendmailPath }),
+        summary: () => 'sendmail 暗号化=未確認',
+      };
     }
     throw new Error('SMTPまたはsendmailが設定されていません');
   }
-  return nodemailer.createTransport({
-    host,
-    port: Number(process.env.SMTP_PORT || 587),
-    secure: process.env.SMTP_SECURE === 'true',
-    auth: { user, pass },
-  });
+  const port = Number(process.env.SMTP_PORT || 587);
+  const secure = process.env.SMTP_SECURE === 'true';
+  let encrypted = secure;
+  return {
+    mailer: nodemailer.createTransport({
+      host,
+      port,
+      secure,
+      auth: { user, pass },
+      // ほかの文には宛先や利用者名が入るので、見比べるだけで、どこにも残さない
+      logger: { info: (...args: unknown[]) => { if (args.includes(UPGRADED)) encrypted = true; } },
+    }),
+    summary: () => `465=${port === 465 ? 'はい' : 'いいえ'} 暗号化=${encrypted ? 'はい' : 'いいえ'}`,
+  };
+}
+
+/** 送れたときだけ、接続の種類を 1 行残す。記録の失敗で、送信を失敗にしない */
+async function send(message: SendMailOptions): Promise<void> {
+  const { mailer, summary } = transport();
+  await mailer.sendMail(message);
+  try {
+    console.log(`${new Date().toISOString()} メールの接続: ${summary()}`);
+  } catch {}
 }
 
 // 宛先は 1 件のアドレスとして渡す（文字列のままだと、区切りや表示名として解釈される）
@@ -32,7 +55,7 @@ function singleRecipient(email: string) {
 
 export async function sendVerificationEmail(email: string, code: string): Promise<void> {
   const from = process.env.EMAIL_FROM || process.env.SMTP_USER || 'SEO Analyzer <no-reply@seo.n-n.tokyo>';
-  await transport().sendMail({
+  await send({
     from,
     to: singleRecipient(email),
     subject: 'SEO Analyzer メールアドレス確認コード',
@@ -45,7 +68,7 @@ export async function sendTeamInvitationEmail(email: string, inviterName: string
   const from = process.env.EMAIL_FROM || process.env.SMTP_USER || 'SEO Analyzer <no-reply@seo.n-n.tokyo>';
   const inviter = toMailName(inviterName);
   const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://seo.n-n.tokyo';
-  await transport().sendMail({
+  await send({
     from,
     to: singleRecipient(email),
     subject: 'SEO Analyzer チームへの招待',
@@ -57,7 +80,7 @@ export async function sendTeamInvitationEmail(email: string, inviterName: string
 export async function sendAlertEmail(email: string, projectName: string, score: number, url: string): Promise<void> {
   const project = toSingleLine(projectName, MAX_PROJECT_NAME_LENGTH);
   const from = process.env.EMAIL_FROM || process.env.SMTP_USER || 'SEO Analyzer <no-reply@seo.n-n.tokyo>';
-  await transport().sendMail({
+  await send({
     from,
     to: singleRecipient(email),
     subject: `SEO Analyzer アラート: ${project}`,
