@@ -89,7 +89,7 @@ import { safeFetchUrl, safeFetchUrlWithMetadata } from './url-security.js';
 import { clientKey, createRateLimiter, type RateLimit } from './rate-limit.js';
 import { tokenFromAuthorizationHeader, tokenFromCookieHeader } from './request-auth.js';
 import { evaluateAuditWithJev, getJevRuntimeStats } from './jev.js';
-import { sendAlertEmail, sendTeamInvitationEmail, sendVerificationEmail } from './mailer.js';
+import { mailRoute, sendAlertEmail, sendTeamInvitationEmail, sendVerificationEmail } from './mailer.js';
 import { createAuditPdf } from './pdf-report.js';
 import { reviewSiteSecurity } from './security-review.js';
 import { createAuditStore, isValidAuditId } from './audit-store.js';
@@ -112,8 +112,8 @@ function setCookieHeaders(response: Response): string[] {
 
 async function main() {
   const fastify = Fastify({
-    // 前段の Caddy が付けた接続元だけを信じる
-    trustProxy: '127.0.0.1',
+    // 前段の Caddy が付けた接続元だけを信じる。コンテナでは、Caddy からの要求が届く元の住所を TRUST_PROXY で渡す
+    trustProxy: process.env.TRUST_PROXY || '127.0.0.1',
     // 要求を受け取り終えるまでの上限（ミリ秒）。受け取った後の診断や進み具合の配信の時間は数えない。
     // headersTimeout（既定 60 秒）も同じ値にそろえる。Node の確認は 30 秒ごとなので、実際の上限は 30〜60 秒
     requestTimeout: 30_000,
@@ -1503,6 +1503,7 @@ ${linksSection}
   try {
     await fastify.listen({ port, host });
     console.log(`Backend server listening on http://${host}:${port}`);
+    console.log(`メールの送り方: ${mailRoute() ?? '設定がありません。メールは送れません'}`);
   } catch (err) {
     fastify.log.error(err);
     process.exit(1);

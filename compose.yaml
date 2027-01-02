@@ -1,0 +1,93 @@
+# 使い方は docs/CONTAINER.md。値はこのフォルダーの .env から、ここに名前を書いたものだけを渡す
+name: seo
+
+x-common: &common
+  restart: unless-stopped
+  # 止める合図をすぐ受け取れるようにする
+  init: true
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  pids_limit: 256
+  logging:
+    driver: json-file
+    options: {max-size: 10m, max-file: "5"}
+
+# 2 つのイメージで同じにする（違うと、同じビルドが 2 回動く）
+x-build: &build
+  context: .
+  args:
+    NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL:-https://seo.n-n.tokyo}
+    NEXT_PUBLIC_SITE_URL: ${NEXT_PUBLIC_SITE_URL:-https://seo.n-n.tokyo}
+    NEXT_PUBLIC_DOMAIN: ${NEXT_PUBLIC_DOMAIN:-seo.n-n.tokyo}
+    NEXT_PUBLIC_GA_MEASUREMENT_ID: ${NEXT_PUBLIC_GA_MEASUREMENT_ID:-}
+    GOOGLE_SITE_VERIFICATION: ${GOOGLE_SITE_VERIFICATION:-}
+
+services:
+  backend:
+    <<: *common
+    build: {<<: *build, target: backend}
+    image: seo-backend:${SEO_IMAGE_TAG:-local}
+    user: "${SEO_RUN_AS:?データの持ち主を UID:GID で書く}"
+    mem_limit: 768m
+    ports: ["127.0.0.1:${SEO_BACKEND_PORT:-5601}:5601"]
+    networks: [seo]
+    volumes:
+      - type: bind
+        source: ${SEO_DATA_DIR:?データのフォルダーを書く}
+        target: /app/apps/backend/.data
+        bind: {create_host_path: false}
+    environment:
+      TRUST_PROXY: ${SEO_GATEWAY:-172.30.56.1}
+      # 誰でも使える口には、PageSpeed 専用の鍵だけを使う
+      GOOGLE_API_KEY: ""
+      NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL:-}
+      ENCRYPTION_MASTER_KEY: ${ENCRYPTION_MASTER_KEY:-}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GOOGLE_REDIRECT_URI: ${GOOGLE_REDIRECT_URI:-}
+      GOOGLE_PAGESPEED_API_KEY: ${GOOGLE_PAGESPEED_API_KEY:-}
+      GOOGLE_WEB_RISK_API_KEY: ${GOOGLE_WEB_RISK_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-}
+      ADMIN_EMAILS: ${ADMIN_EMAILS:-}
+      JEV_ENABLED: ${JEV_ENABLED:-}
+      TYPESAFE_API_KEY: ${TYPESAFE_API_KEY:-}
+      JEV_MODEL: ${JEV_MODEL:-}
+      JEV_TIMEOUT_MS: ${JEV_TIMEOUT_MS:-}
+      JEV_MIN_CONFIDENCE: ${JEV_MIN_CONFIDENCE:-}
+      JEV_VALIDATE_GEMINI_OUTPUT: ${JEV_VALIDATE_GEMINI_OUTPUT:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-}
+      SMTP_SECURE: ${SMTP_SECURE:-}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      EMAIL_FROM: ${EMAIL_FROM:-}
+      ALERT_MONITOR_INTERVAL_MS: ${ALERT_MONITOR_INTERVAL_MS:-}
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, "http://127.0.0.1:5601/api/health"]
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+
+  frontend:
+    <<: *common
+    build: {<<: *build, target: frontend}
+    image: seo-frontend:${SEO_IMAGE_TAG:-local}
+    user: "${SEO_FRONTEND_RUN_AS:-node}"
+    mem_limit: 512m
+    ports: ["127.0.0.1:${SEO_FRONTEND_PORT:-5600}:5600"]
+    networks: [seo]
+    environment:
+      GOOGLE_ADSENSE_PUBLISHER_ID: ${GOOGLE_ADSENSE_PUBLISHER_ID:-}
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, "http://127.0.0.1:5600/"]
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+
+networks:
+  seo:
+    ipam:
+      config: [{subnet: "${SEO_SUBNET:-172.30.56.0/24}", gateway: "${SEO_GATEWAY:-172.30.56.1}"}]

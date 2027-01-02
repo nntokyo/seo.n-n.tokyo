@@ -101,6 +101,7 @@ flowchart TD
 | [`docs/11_OSS_SUPPORT_PROGRAMS.md`](./docs/11_OSS_SUPPORT_PROGRAMS.md) | **OSS支援制度と申請準備** | Codex for Open Source、Codex open source fund、Claude for Open Source、申請証拠の整備方針 |
 | [`docs/12_ADSENSE_AND_PRIVACY.md`](./docs/12_ADSENSE_AND_PRIVACY.md) | **Google AdSense・プライバシー運用** | 広告を外したこと、残したads.txt、再び出すときの条件 |
 | [`docs/13_JEV_SHADOW_EVALUATION.md`](./docs/13_JEV_SHADOW_EVALUATION.md) | **Jev Shadow Evaluation 設計** | TypeSafe AI Jevによる決定論的監査の非破壊的シャドウ判定・Gemini出力検証 |
+| [`docs/CONTAINER.md`](./docs/CONTAINER.md) | **コンテナで動かす** | イメージの作り方、渡す設定、会員と結果の削除のコマンド |
 
 ---
 

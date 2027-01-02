@@ -23,6 +23,7 @@ test('バックエンドが読む設定は、理由があって外したもの�
   const fixed = new Set(['NODE_ENV', 'PORT', 'HOST']);
   const notPassed = new Set([
     'DATA_DIR', 'BACKEND_PORT', // 本番では既定の値を使う
+    'TRUST_PROXY', 'BACKEND_HOST', // コンテナだけで使う
     'GOOGLE_API_KEY', // 誰でも使える口には、PageSpeed 専用の鍵だけを使う
   ]);
   const used = new Set();
@@ -40,4 +41,14 @@ test('使わない秘密は渡さず、消した設定は空で上書きする',
   assert.equal(env.GEMINI_API_KEY, '');
   // 初回の起動でシェルの値が渡らないよう、名前を省かず空にしておく
   assert.equal(env.GOOGLE_API_KEY, '');
+});
+
+test('コンテナにも、pm2 と同じ設定だけを渡す', () => {
+  const compose = fs.readFileSync(new URL('../compose.yaml', import.meta.url), 'utf8');
+  const backend = compose.slice(compose.indexOf('\n  backend:'), compose.indexOf('\n  frontend:'));
+  const passed = [...backend.matchAll(/^      ([A-Z][A-Z0-9_]*): /gm)].map(([, name]) => name);
+  // TRUST_PROXY はコンテナだけ。残りはイメージが決める
+  const names = Object.keys(backendEnv({})).filter((name) => !['NODE_ENV', 'PORT', 'HOST', 'SENDMAIL_PATH'].includes(name));
+  assert.deepEqual(passed.sort(), ['TRUST_PROXY', ...names].sort());
+  assert.doesNotMatch(compose, /env_file/);
 });
