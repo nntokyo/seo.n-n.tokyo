@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import {
@@ -43,10 +43,10 @@ const toSavedKeys = (settings: any): SavedKeys => ({
   serviceAccountJson: settings?.hasServiceAccountJson,
 });
 
-function SavedKeyRow({ label, disabled, onRemove }: { label: string; disabled: boolean; onRemove: () => void }) {
+function SavedKeyRow({ label, note, disabled, onRemove }: { label: string; note?: string; disabled: boolean; onRemove: () => void }) {
   return (
     <div className="flex items-center justify-between gap-3 text-[11px] text-emerald-300">
-      <span>{label}：登録済み（空欄のまま保存しても変わりません）</span>
+      <span>{label}：登録済み{note && `（${note}）`}</span>
       <button
         type="button"
         onClick={onRemove}
@@ -80,8 +80,12 @@ export default function ProjectDetailPage() {
   const [geminiApiKey, setGeminiApiKey] = useState('');
   const [gscSiteUrl, setGscSiteUrl] = useState('');
   const [ga4PropertyId, setGa4PropertyId] = useState('');
-  const [serviceAccountJson, setServiceAccountJson] = useState('');
   const [savedKeys, setSavedKeys] = useState<SavedKeys>({});
+  const [settingsReady, setSettingsReady] = useState(false);
+  const [removedMessage, setRemovedMessage] = useState('');
+  const settingsRequest = useRef(0);
+  const removedRef = useRef<HTMLParagraphElement>(null);
+  const settingsLocked = isSavingSettings || settingsSuccess || !settingsReady;
 
   const fetchProjectData = () => {
     if (!id) return;
@@ -95,13 +99,6 @@ export default function ProjectDetailPage() {
         if (res) {
           setProject(res.project);
           setHistory(res.history || []);
-          if (res.project?.googleSettings) {
-            setGoogleApiKey(res.project.googleSettings.googleApiKey || '');
-            setGeminiApiKey(res.project.googleSettings.geminiApiKey || '');
-            setGscSiteUrl(res.project.googleSettings.gscSiteUrl || '');
-            setGa4PropertyId(res.project.googleSettings.ga4PropertyId || '');
-            setServiceAccountJson(res.project.googleSettings.serviceAccountJson || '');
-          }
         }
       })
       .finally(() => setIsLoading(false));
@@ -112,15 +109,30 @@ export default function ProjectDetailPage() {
     return token ? { Authorization: `Bearer ${token}` } : {};
   };
 
+  // 欄には、開くたびにサーバーの値を入れる。入るまでは保存させない（空の欄で、登録済みの値を消さないため）
   const openSettings = async () => {
+    const request = ++settingsRequest.current;
+    setSettingsReady(false);
+    setSavedKeys({});
+    setGoogleApiKey('');
+    setGeminiApiKey('');
+    setGscSiteUrl('');
+    setGa4PropertyId('');
+    setRemovedMessage('');
     setSettingsError(null);
     setIsSettingsOpen(true);
     try {
       const res = await fetch(`${API_BASE}/api/v1/projects/${id}/google-settings`, { headers: authHeaders() });
       if (!res.ok) throw new Error();
-      setSavedKeys(toSavedKeys((await res.json()).settings));
+      const { settings } = await res.json();
+      if (request !== settingsRequest.current) return;
+      setSavedKeys(toSavedKeys(settings));
+      setGscSiteUrl(settings.gscSiteUrl || '');
+      setGa4PropertyId(settings.ga4PropertyId || '');
+      setSettingsReady(true);
     } catch {
-      setSettingsError('登録済みのキーの状態を取得できませんでした。画面を開き直してください');
+      if (request !== settingsRequest.current) return;
+      setSettingsError('登録済みの設定を取得できませんでした。この画面を閉じて、開き直してください');
     }
   };
 
@@ -128,6 +140,7 @@ export default function ProjectDetailPage() {
   const handleRemoveKey = async (name: keyof SavedKeys, label: string) => {
     if (!confirm(`登録済みの${label}を削除しますか？`)) return;
     setIsSavingSettings(true);
+    setRemovedMessage('');
     setSettingsError(null);
     try {
       const res = await fetch(`${API_BASE}/api/v1/projects/${id}/google-settings`, {
@@ -138,6 +151,8 @@ export default function ProjectDetailPage() {
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || `${label}を削除できませんでした`);
       setSavedKeys(toSavedKeys(json.settings));
+      setRemovedMessage(`${label}を削除しました`);
+      removedRef.current?.focus(); // 押したボタンは行ごと消える
     } catch (err: any) {
       setSettingsError(err.message || `${label}を削除できませんでした`);
     } finally {
@@ -165,7 +180,6 @@ export default function ProjectDetailPage() {
           // この 2 つは、いまの値が欄に出ている。空にして保存したら消す
           gscSiteUrl: gscSiteUrl.trim() || null,
           ga4PropertyId: ga4PropertyId.trim() || null,
-          serviceAccountJson: serviceAccountJson.trim() || undefined,
         }),
       });
 
@@ -558,18 +572,20 @@ export default function ProjectDetailPage() {
             </div>
 
             {settingsError && (
-              <div className="p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-300 text-xs flex items-center gap-2">
+              <div role="alert" className="p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-300 text-xs flex items-center gap-2">
                 <AlertCircle className="w-4 h-4 shrink-0" />
                 <span>{settingsError}</span>
               </div>
             )}
 
             {settingsSuccess && (
-              <div className="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-300 text-xs flex items-center gap-2">
+              <div role="status" className="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-300 text-xs flex items-center gap-2">
                 <CheckCircle2 className="w-4 h-4 shrink-0" />
                 <span>Google API設定を保存しました</span>
               </div>
             )}
+
+            <p ref={removedRef} tabIndex={-1} role="status" className="text-xs text-emerald-300 focus:outline-none">{removedMessage}</p>
 
             <form onSubmit={handleSaveGoogleSettings} className="space-y-4 text-xs font-mono">
               <div className="space-y-1.5">
@@ -577,11 +593,12 @@ export default function ProjectDetailPage() {
                 <input
                   type="password"
                   value={googleApiKey}
+                  disabled={!settingsReady}
                   onChange={(e) => setGoogleApiKey(e.target.value)}
                   placeholder="AIzaSy..."
                   className="w-full px-3.5 py-2.5 rounded-xl bg-black/40 border border-white/10 text-white placeholder-slate-600 focus:outline-none focus:border-cyan-500"
                 />
-                {savedKeys.googleApiKey && <SavedKeyRow label="Google Cloud API Key" disabled={isSavingSettings} onRemove={() => handleRemoveKey('googleApiKey', 'Google Cloud API Key')} />}
+                {savedKeys.googleApiKey && <SavedKeyRow label="Google Cloud API Key" note="空欄のまま保存しても変わりません" disabled={settingsLocked} onRemove={() => handleRemoveKey('googleApiKey', 'Google Cloud API Key')} />}
                 <p className="text-[11px] text-slate-500">PageSpeed Insights APIの高速実行に利用されます（任意）。</p>
               </div>
 
@@ -590,11 +607,12 @@ export default function ProjectDetailPage() {
                 <input
                   type="password"
                   value={geminiApiKey}
+                  disabled={!settingsReady}
                   onChange={(e) => setGeminiApiKey(e.target.value)}
                   placeholder="AIzaSy..."
                   className="w-full px-3.5 py-2.5 rounded-xl bg-black/40 border border-white/10 text-white placeholder-slate-600 focus:outline-none focus:border-cyan-500"
                 />
-                {savedKeys.geminiApiKey && <SavedKeyRow label="Gemini API Key" disabled={isSavingSettings} onRemove={() => handleRemoveKey('geminiApiKey', 'Gemini API Key')} />}
+                {savedKeys.geminiApiKey && <SavedKeyRow label="Gemini API Key" note="空欄のまま保存しても変わりません" disabled={settingsLocked} onRemove={() => handleRemoveKey('geminiApiKey', 'Gemini API Key')} />}
                 <p className="text-[11px] text-slate-500">Google GeminiによるCore Web Vitals改善コードの生成に利用されます。</p>
                 <p className="text-[11px] leading-5 text-slate-400">Gemini API は、18歳以上の方だけが利用できます。ご自身のキーを、Google の規約に従ってお使いください。</p>
               </div>
@@ -605,6 +623,7 @@ export default function ProjectDetailPage() {
                   <input
                     type="text"
                     value={gscSiteUrl}
+                    disabled={!settingsReady}
                     onChange={(e) => setGscSiteUrl(e.target.value)}
                     placeholder="sc-domain:example.com または https://..."
                     className="w-full px-3.5 py-2.5 rounded-xl bg-black/40 border border-white/10 text-white placeholder-slate-600 focus:outline-none focus:border-cyan-500"
@@ -616,6 +635,7 @@ export default function ProjectDetailPage() {
                   <input
                     type="text"
                     value={ga4PropertyId}
+                    disabled={!settingsReady}
                     onChange={(e) => setGa4PropertyId(e.target.value)}
                     placeholder="123456789"
                     className="w-full px-3.5 py-2.5 rounded-xl bg-black/40 border border-white/10 text-white placeholder-slate-600 focus:outline-none focus:border-cyan-500"
@@ -623,7 +643,7 @@ export default function ProjectDetailPage() {
                 </div>
               </div>
 
-              {savedKeys.serviceAccountJson && <SavedKeyRow label="サービスアカウントのJSONキー" disabled={isSavingSettings} onRemove={() => handleRemoveKey('serviceAccountJson', 'サービスアカウントのJSONキー')} />}
+              {savedKeys.serviceAccountJson && <SavedKeyRow label="サービスアカウントのJSONキー" disabled={settingsLocked} onRemove={() => handleRemoveKey('serviceAccountJson', 'サービスアカウントのJSONキー')} />}
 
               <div className="p-3 rounded-xl bg-amber-500/5 border border-amber-500/20 text-amber-300 text-[11px] leading-relaxed">
                 ※共用で使えるのは PageSpeed のキーだけで、1日の回数に上限があります。ほかのシステム共通キーはスーパー管理者専用です。本番テナントの独立性確保のため、各プロジェクトのAPIキーをご登録ください。
@@ -639,7 +659,7 @@ export default function ProjectDetailPage() {
                 </button>
                 <button
                   type="submit"
-                  disabled={isSavingSettings}
+                  disabled={settingsLocked}
                   className="px-5 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 font-bold flex items-center gap-1.5 shadow-lg shadow-amber-500/20 transition-all cursor-pointer disabled:opacity-50"
                 >
                   {isSavingSettings ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Key className="w-3.5 h-3.5" />}

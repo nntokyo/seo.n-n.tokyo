@@ -867,20 +867,12 @@ ${linksSection}
       return reply.status(404).send({ error: 'プロジェクトが見つからないか、アクセス権がありません' });
     }
 
-    // セキュリティ: APIキーの一部をマスクして返却 (先頭4文字と末尾4文字のみ残す)
-    const maskKey = (key?: string) => {
-      if (!key) return '';
-      if (key.length <= 8) return '********';
-      return `${key.slice(0, 4)}...${key.slice(-4)}`;
-    };
-
+    // キーは、一部でも返さない。有無だけを返す
     return {
       settings: {
         gscSiteUrl: settings.gscSiteUrl,
         ga4PropertyId: settings.ga4PropertyId,
         updatedAt: settings.updatedAt,
-        googleApiKeyMasked: maskKey(settings.googleApiKey),
-        geminiApiKeyMasked: maskKey(settings.geminiApiKey),
         hasGoogleApiKey: Boolean(settings.googleApiKey),
         hasGeminiApiKey: Boolean(settings.geminiApiKey),
         hasServiceAccountJson: Boolean(settings.serviceAccountJson),
@@ -912,7 +904,9 @@ ${linksSection}
         },
       };
     } catch (err: any) {
-      return reply.status(403).send({ error: err.message });
+      if (!getProject(id, user.id)) return reply.status(403).send({ error: err.message });
+      fastify.log.error(err);
+      return reply.status(500).send({ error: '設定を保存できませんでした。時間をおいてもう一度お試しください' });
     }
   });
 
