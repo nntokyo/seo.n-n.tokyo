@@ -7,6 +7,7 @@ import {
   AuditTimeTravelDiffResponse,
   AuditDiffItem,
   FullAuditResult,
+  ProjectGoogleSettings,
 } from '@seo/shared';
 import { decryptSecret, encryptSecret } from './security.js';
 import { storedPath } from './stored-path.js';
@@ -195,15 +196,14 @@ export function getProjectGoogleSettings(id: string, userId?: string) {
   return p.googleSettings || {};
 }
 
+const GOOGLE_SETTING_NAMES = ['googleApiKey', 'geminiApiKey', 'gscSiteUrl', 'ga4PropertyId', 'serviceAccountJson'] as const;
+
+/** 文字列は上書き、null は削除。空の文字列と、送られてこない項目は、いまの値を残す */
+export type GoogleSettingsUpdate = Partial<Record<(typeof GOOGLE_SETTING_NAMES)[number], string | null>>;
+
 export function updateProjectGoogleSettings(
   id: string,
-  settings: {
-    googleApiKey?: string;
-    geminiApiKey?: string;
-    gscSiteUrl?: string;
-    ga4PropertyId?: string;
-    serviceAccountJson?: string;
-  },
+  settings: GoogleSettingsUpdate,
   userId?: string
 ) {
   const p = projectsStore.get(id);
@@ -212,14 +212,24 @@ export function updateProjectGoogleSettings(
     throw new Error('このプロジェクトのGoogle設定を変更する権限がありません');
   }
 
-  const clean = Object.fromEntries(
-    Object.entries(settings).filter(([, value]) => typeof value === 'string' && value.trim() !== '')
-  );
-  p.googleSettings = { ...(p.googleSettings || {}), ...clean, updatedAt: new Date().toISOString() };
+  const now = new Date().toISOString();
+  const next: ProjectGoogleSettings = { ...p.googleSettings, updatedAt: now };
+  for (const name of GOOGLE_SETTING_NAMES) {
+    const value = settings[name];
+    if (value === null) delete next[name];
+    else if (typeof value === 'string' && value.trim() !== '') next[name] = value;
+  }
 
-  p.updatedAt = new Date().toISOString();
-  saveProjectToDisk(p);
-  return p.googleSettings;
+  const before = { googleSettings: p.googleSettings, updatedAt: p.updatedAt };
+  Object.assign(p, { googleSettings: next, updatedAt: now });
+  try {
+    saveProjectToDisk(p);
+  } catch (error) {
+    // 保存できていないのに、消えた（変わった）ように見せない
+    Object.assign(p, before);
+    throw error;
+  }
+  return next;
 }
 
 export function recordAuditToProject(projectId: string, audit: FullAuditResult): void {
