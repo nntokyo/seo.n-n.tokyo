@@ -1,0 +1,19 @@
+# 要るものだけを渡す。秘密と会員のデータを、イメージにもビルドの途中にも入れない
+*
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!prisma.config.ts
+!patches
+!prisma
+!apps
+!packages
+**/node_modules
+**/.next
+**/.next-*
+**/dist
+**/.data
+**/.env
+**/.env.*
+**/*.pem
+**/*.tsbuildinfo

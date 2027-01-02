@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import tls from 'node:tls';
 import { execFileSync } from 'node:child_process';
-import { sendVerificationEmail } from './mailer.js';
+import { mailRoute, sendVerificationEmail } from './mailer.js';
 
 const TO = 'taro@example.com';
 const LINE = /^\d{4}-\d\d-\d\dT[\d:.]+Z メールの接続: (.+)$/;
@@ -150,4 +150,16 @@ test('送信の記録：sendmail で送ったときは、暗号化を未確認�
   const { output, error } = await capture(t, { SENDMAIL_PATH: script });
   assert.equal(error, null);
   assert.deepEqual(output.map((line) => LINE.exec(line)?.[1]), ['sendmail 暗号化=未確認']);
+});
+
+test('メールの送り方：SMTP は 3 つそろった時だけ。sendmail も無ければ、無いと分かる', (t) => {
+  const names = ['SMTP_HOST', 'SMTP_USER', 'SMTP_PASS', 'SENDMAIL_PATH'];
+  const before = names.map((name) => process.env[name]);
+  t.after(() => names.forEach((name, i) => { if (before[i] === undefined) delete process.env[name]; else process.env[name] = before[i]; }));
+  Object.assign(process.env, { SMTP_HOST: 'smtp.invalid', SMTP_USER: 'u', SMTP_PASS: 'p', SENDMAIL_PATH: '/nonexistent' });
+  assert.equal(mailRoute(), 'SMTP');
+  process.env.SMTP_PASS = '';
+  assert.equal(mailRoute(), null);
+  process.env.SENDMAIL_PATH = process.execPath;
+  assert.equal(mailRoute(), 'sendmail');
 });

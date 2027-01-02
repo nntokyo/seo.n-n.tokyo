@@ -90,6 +90,19 @@ test('コマンド：番号は標準入力。中身を出さない。バック�
   assert.equal(s.files().length, before.length - 1);
 });
 
+test('コマンド：バックエンドの名前を引けない時は、止まっているとみなさない', (t) => {
+  const s = setup(t);
+  const before = s.files();
+  for (const [script, input] of [['delete-result.ts', 'crawl_before\n'], ['withdraw-member.ts', 'nobody@example.com\n']]) {
+    const done = spawnSync(process.execPath, ['--import', pathToFileURL(require.resolve('tsx')).href, path.join(__dirname, script), '--delete'], {
+      cwd: s.root, input, encoding: 'utf8', env: { PATH: process.env.PATH, BACKEND_HOST: 'backend.invalid' },
+    });
+    assert.equal(done.status, 1);
+    assert.match(done.stderr, /バックエンドが動いています/);
+  }
+  assert.deepEqual(s.files(), before);
+});
+
 test('結果のフォルダーが無ければ、該当なしとは別の失敗にする', (t) => {
   const s = setup(t);
   for (const dir of ['audits', 'crawls']) fs.renameSync(path.join(s.root, '.data', dir), path.join(s.root, dir));

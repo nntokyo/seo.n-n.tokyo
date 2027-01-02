@@ -7,20 +7,26 @@ const MAX_PROJECT_NAME_LENGTH = 100;
 // nodemailer が、途中で暗号化に切り替えたときに記録係へ渡す文。文が変わると mail-log.test.ts が落ちる
 const UPGRADED = 'Connection upgraded with STARTTLS';
 
+const sendmailPath = () => process.env.SENDMAIL_PATH || '/usr/sbin/sendmail';
+
+/** どの道で送るか。どちらも無ければ null */
+export function mailRoute(): 'SMTP' | 'sendmail' | null {
+  if (process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS) return 'SMTP';
+  return fs.existsSync(sendmailPath()) ? 'sendmail' : null;
+}
+
 function transport() {
+  const route = mailRoute();
+  if (!route) throw new Error('SMTPまたはsendmailが設定されていません');
+  if (route === 'sendmail') {
+    return {
+      mailer: nodemailer.createTransport({ sendmail: true, newline: 'unix', path: sendmailPath() }),
+      summary: () => 'sendmail 暗号化=未確認',
+    };
+  }
   const host = process.env.SMTP_HOST;
   const user = process.env.SMTP_USER;
   const pass = process.env.SMTP_PASS;
-  if (!host || !user || !pass) {
-    const sendmailPath = process.env.SENDMAIL_PATH || '/usr/sbin/sendmail';
-    if (fs.existsSync(sendmailPath)) {
-      return {
-        mailer: nodemailer.createTransport({ sendmail: true, newline: 'unix', path: sendmailPath }),
-        summary: () => 'sendmail 暗号化=未確認',
-      };
-    }
-    throw new Error('SMTPまたはsendmailが設定されていません');
-  }
   const port = Number(process.env.SMTP_PORT || 587);
   const secure = process.env.SMTP_SECURE === 'true';
   let encrypted = secure;

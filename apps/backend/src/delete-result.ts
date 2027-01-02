@@ -10,7 +10,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { isValidAuditId } from './audit-store.js';
-import { backendPort } from './backend-port.js';
+import { backendHost, backendPort } from './backend-port.js';
 import { storedPath } from './stored-path.js';
 import { isListening } from './withdraw-member.js';
 
@@ -67,7 +67,7 @@ async function main() {
   const args = process.argv.slice(2);
   if (args.some((arg) => arg !== '--delete')) throw new Error('使える指定は --delete だけです');
   const apply = args.includes('--delete');
-  if (apply && (await isListening(backendPort()))) throw new Error('バックエンドが動いています。止めてから動かしてください');
+  if (apply && (await isListening(backendPort(), backendHost()))) throw new Error('バックエンドが動いています。止めてから動かしてください');
   const dataDir = path.resolve(process.cwd(), '.data');
   const result = deleteResult({
     dataDir,
