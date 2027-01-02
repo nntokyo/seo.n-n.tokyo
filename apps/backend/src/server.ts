@@ -40,6 +40,7 @@ import {
   calculateAuditDiff,
   getProjectGoogleSettings,
   updateProjectGoogleSettings,
+  type GoogleSettingsUpdate,
   listAllProjectsAdmin,
   countUserProjects,
   publicProject,
@@ -895,13 +896,7 @@ ${linksSection}
       return reply.status(401).send({ error: '設定を保存するにはログインが必要です' });
     }
 
-    const body = (request.body || {}) as {
-      googleApiKey?: string;
-      geminiApiKey?: string;
-      gscSiteUrl?: string;
-      ga4PropertyId?: string;
-      serviceAccountJson?: string;
-    };
+    const body = (request.body || {}) as GoogleSettingsUpdate;
 
     try {
       const updated = updateProjectGoogleSettings(id, body, user.id);
