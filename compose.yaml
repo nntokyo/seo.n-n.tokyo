@@ -14,10 +14,20 @@ x-common: &common
     driver: json-file
     options: {max-size: 10m, max-file: "5"}
 
+# 2 つのイメージで同じにする（違うと、同じビルドが 2 回動く）
+x-build: &build
+  context: .
+  args:
+    NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL:-https://seo.n-n.tokyo}
+    NEXT_PUBLIC_SITE_URL: ${NEXT_PUBLIC_SITE_URL:-https://seo.n-n.tokyo}
+    NEXT_PUBLIC_DOMAIN: ${NEXT_PUBLIC_DOMAIN:-seo.n-n.tokyo}
+    NEXT_PUBLIC_GA_MEASUREMENT_ID: ${NEXT_PUBLIC_GA_MEASUREMENT_ID:-}
+    GOOGLE_SITE_VERIFICATION: ${GOOGLE_SITE_VERIFICATION:-}
+
 services:
   backend:
     <<: *common
-    build: {context: ., target: backend}
+    build: {<<: *build, target: backend}
     image: seo-backend:${SEO_IMAGE_TAG:-local}
     user: "${SEO_RUN_AS:?データの持ち主を UID:GID で書く}"
     mem_limit: 768m
@@ -63,16 +73,9 @@ services:
 
   frontend:
     <<: *common
-    build:
-      context: .
-      target: frontend
-      args:
-        NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL:-https://seo.n-n.tokyo}
-        NEXT_PUBLIC_SITE_URL: ${NEXT_PUBLIC_SITE_URL:-https://seo.n-n.tokyo}
-        NEXT_PUBLIC_DOMAIN: ${NEXT_PUBLIC_DOMAIN:-seo.n-n.tokyo}
-        NEXT_PUBLIC_GA_MEASUREMENT_ID: ${NEXT_PUBLIC_GA_MEASUREMENT_ID:-}
-        GOOGLE_SITE_VERIFICATION: ${GOOGLE_SITE_VERIFICATION:-}
+    build: {<<: *build, target: frontend}
     image: seo-frontend:${SEO_IMAGE_TAG:-local}
+    user: "${SEO_FRONTEND_RUN_AS:-node}"
     mem_limit: 512m
     ports: ["127.0.0.1:${SEO_FRONTEND_PORT:-5600}:5600"]
     networks: [seo]
